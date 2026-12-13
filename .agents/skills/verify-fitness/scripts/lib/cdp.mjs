@@ -214,12 +214,17 @@ export async function applyBrowserSettings(cdp, state, { viewport, tz } = {}) {
     if (!Number.isFinite(w) || !Number.isFinite(h) || w <= 0 || h <= 0) {
       throw new Error(`Invalid --viewport "${effectiveViewport}". Expected WxH (e.g. 1440x900).`);
     }
-    await cdp.send("Emulation.setDeviceMetricsOverride", {
-      width: w,
-      height: h,
-      deviceScaleFactor: 1,
-      mobile: w <= 480,
-    });
+    const shouldApplyViewport =
+      viewport !== undefined ||
+      (await cdp.evaluate("window.innerWidth + 'x' + window.innerHeight")) !== effectiveViewport;
+    if (shouldApplyViewport) {
+      await cdp.send("Emulation.setDeviceMetricsOverride", {
+        width: w,
+        height: h,
+        deviceScaleFactor: 1,
+        mobile: w <= 480,
+      });
+    }
     if (viewport !== undefined && viewport !== state.viewport) {
       state.viewport = effectiveViewport;
       saveState(state);
@@ -227,7 +232,12 @@ export async function applyBrowserSettings(cdp, state, { viewport, tz } = {}) {
   }
 
   if (effectiveTz) {
-    await cdp.send("Emulation.setTimezoneOverride", { timezoneId: effectiveTz });
+    const shouldApplyTz =
+      tz !== undefined ||
+      (await cdp.evaluate("Intl.DateTimeFormat().resolvedOptions().timeZone")) !== effectiveTz;
+    if (shouldApplyTz) {
+      await cdp.send("Emulation.setTimezoneOverride", { timezoneId: effectiveTz });
+    }
     if (tz !== undefined && tz !== state.tzOverride) {
       state.tzOverride = effectiveTz;
       saveState(state);

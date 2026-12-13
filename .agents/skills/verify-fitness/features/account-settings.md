@@ -10,7 +10,7 @@ Account settings at `/account` let signed-in users change their password, switch
 
 ## How to get to it (user POV)
 
-- Click the user avatar menu in the top-right header and select `Account`, or visit `/account`.
+- Click `Account menu` in the top-right public header (or `Account` in the dashboard sidebar) and select `Account`, or visit `/account`.
 
 ## Driving it with verify-fitness
 

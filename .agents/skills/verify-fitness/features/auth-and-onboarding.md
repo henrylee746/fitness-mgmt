@@ -11,7 +11,7 @@ Auth and onboarding let new users register with email and password, sign in to a
 
 ## How to get to it (user POV)
 
-- Click `Get Started` or `Sign In` on `/` to reach `/signup` or `/signin`.
+- Click `Get started` or `Sign in` in the header (or `Create account` in the hero) on `/` to reach `/signup` or `/signin`.
 - Visit `/onboarding` after verification or first login when no `Member` record exists yet.
 - Click `Reset password` on `/signin` to reach `/request-password-reset`.
 
@@ -23,7 +23,7 @@ Preconditions:
 - Browser starts logged out (`reset-session`).
 
 - **Sign up via UI.** Open `/signup`, fill `#firstName`, `#lastName`, `#email`, and `#password`, and click `Create Account`. Run `.agents/skills/verify-fitness/scripts/verify-fitness browser goto --run-id verify-1 --path /signup`, `fill` each field with a unique address `new.user@verify.test`, and click `Create Account`. Text `check your email` or verification notice appears and `db` confirms a new row in `"user"`.
-- **Sign in as seeded member.** Sign in via `/signin`. Run `.agents/skills/verify-fitness/scripts/verify-fitness browser login --run-id verify-1 --role member`. Browser leaves `/signin` and reaches `/member` with heading `Member's Hub`.
+- **Sign in as seeded member.** Sign in via `/signin`. Run `.agents/skills/verify-fitness/scripts/verify-fitness browser login --run-id verify-1 --role member`. Browser leaves `/signin` and reaches `/member` with heading `Member hub`.
 - **Onboarding role assignment.** Sign up a fresh user, verify `"emailVerified" = true` in DB (substituting for clicking the Resend email link), sign in via `/signin`, visit `/onboarding`, choose `Member + Trainer` (`#desc-r2`), and click `Continue`. Browser redirects to `/trainer` and `db` shows a `"member"` row with `role = 'trainer'`.
 - **Unauthenticated portal protection.** Clear session and visit `/member` and `/admin`. Run `.agents/skills/verify-fitness/scripts/verify-fitness browser reset-session --run-id verify-1`, then `goto --path /member`. Unauthorized screen renders with sign-in guidance instead of dashboard data.
 - **Proof.** Capture `/member` after login. Run `snapshot` and `screenshot` to `/tmp/verify-fitness-evidence/verify-1/auth-signin.*`.

@@ -64,7 +64,7 @@ Read the feature map in [features/README.md](./features/README.md) first, then f
 - Interact via stable roles, labels, IDs, or selectors:
   ```bash
   .agents/skills/verify-fitness/scripts/verify-fitness browser fill --run-id verify-1 --selector "#currWeight" --value 181
-  .agents/skills/verify-fitness/scripts/verify-fitness browser click --run-id verify-1 --role button --name "Update" --nth 1
+  .agents/skills/verify-fitness/scripts/verify-fitness browser click --run-id verify-1 --role button --name "Save metrics"
   .agents/skills/verify-fitness/scripts/verify-fitness browser wait --run-id verify-1 --text "181"
   ```
 - Probe API authorization and HTTP payloads with real signed-in session cookies:
