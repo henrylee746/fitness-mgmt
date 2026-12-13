@@ -1,14 +1,11 @@
 "use client";
 
+import { useState } from "react";
 import { ColumnDef } from "@tanstack/react-table";
-import { Loader, MoreHorizontal } from "lucide-react";
-import { Button } from "@/components/ui/button";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
+import { z } from "zod";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { Controller, useForm } from "react-hook-form";
+import { toast } from "sonner";
 import {
   Dialog,
   DialogContent,
@@ -20,14 +17,15 @@ import {
 } from "@/components/ui/dialog";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Label } from "@/components/ui/label";
+import { Loader } from "@/components/ui/loader";
 import { ClassSessionWithRoomAndTrainer, Room } from "@/lib/types";
 import { updateSessionRoom } from "@/lib/actions";
-import { toast } from "sonner";
-import { z } from "zod";
-import { zodResolver } from "@hookform/resolvers/zod";
-import { useForm, Controller } from "react-hook-form";
-import { useEffect, useState } from "react";
-import { getRooms } from "@/lib/actions";
+import {
+  CapacityCell,
+  dashPrimaryBtn,
+  dashSecondaryBtn,
+} from "@/components/dashboard/DashboardPrimitives";
+import { formatSessionDateTime } from "@/components/dashboard/format";
 
 const formSchema = z.object({
   sessionId: z.string().min(1, { message: "Session is required" }),
@@ -38,26 +36,30 @@ type FormData = z.infer<typeof formSchema>;
 
 const SessionRow = ({
   session,
+  rooms,
 }: {
   session: ClassSessionWithRoomAndTrainer;
+  rooms: Room[];
 }) => {
-  const [rooms, setRooms] = useState<Room[]>([]);
-
-  useEffect(() => {
-    const getSessionRooms = async () => {
-      const sessionRooms = await getRooms();
-      setRooms(sessionRooms);
-    };
-    getSessionRooms();
-  }, []);
+  const [open, setOpen] = useState(false);
 
   const form = useForm<FormData>({
     resolver: zodResolver(formSchema),
     defaultValues: {
       sessionId: session.id.toString(),
-      roomId: "",
+      roomId: session.roomId.toString(),
     },
   });
+
+  const handleOpenChange = (nextOpen: boolean) => {
+    setOpen(nextOpen);
+    if (nextOpen) {
+      form.reset({
+        sessionId: session.id.toString(),
+        roomId: session.roomId.toString(),
+      });
+    }
+  };
 
   const onSubmit = async (data: FormData) => {
     form.clearErrors();
@@ -71,8 +73,8 @@ const SessionRow = ({
         toast.error(result.error);
         return;
       }
-      toast.success("Session room updated successfully");
-      form.reset();
+      toast.success("Session room updated");
+      setOpen(false);
     } catch {
       form.setError("root.serverError", {
         message: "Failed to update session room",
@@ -82,42 +84,44 @@ const SessionRow = ({
   };
 
   return (
-    <Dialog>
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <Button variant="ghost" className="h-8 w-8 p-0">
-            <MoreHorizontal className="h-4 w-4" />
-          </Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end">
-          <DialogTrigger asChild>
-            <DropdownMenuItem>Edit Room</DropdownMenuItem>
-          </DialogTrigger>
-        </DropdownMenuContent>
-      </DropdownMenu>
+    <Dialog open={open} onOpenChange={handleOpenChange}>
+      <DialogTrigger asChild>
+        <button
+          type="button"
+          className="h-8 px-2 rounded-[6px] text-[13px] font-medium whitespace-nowrap text-[var(--dash-text-secondary)] hover:bg-[var(--dash-raised)] hover:text-[var(--dash-text-primary)] transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--dash-accent)]"
+        >
+          Edit room
+        </button>
+      </DialogTrigger>
 
-      <DialogContent className="sm:max-w-[425px]">
+      <DialogContent className="sm:max-w-[440px] rounded-[14px]">
         <DialogHeader>
-          <DialogTitle>Edit Room</DialogTitle>
+          <DialogTitle className="text-[16px] font-medium">
+            Change room for {session.name}
+          </DialogTitle>
+          <DialogDescription className="text-[13px]">
+            Session requires {session.capacity} seats
+          </DialogDescription>
         </DialogHeader>
-        <DialogDescription>Choose your new room here.</DialogDescription>
-        {form.formState.errors.roomId && (
-          <p className="text-xs text-red-500">
+
+        {form.formState.errors.roomId ? (
+          <p className="text-[12px] text-destructive">
             {form.formState.errors.roomId.message}
           </p>
-        )}
-        {form.formState.errors.sessionId && (
-          <p className="text-xs text-red-500">
+        ) : null}
+        {form.formState.errors.sessionId ? (
+          <p className="text-[12px] text-destructive">
             {form.formState.errors.sessionId.message}
           </p>
-        )}
-        {form.formState.errors.root?.serverError && (
-          <p className="text-xs text-red-500">
+        ) : null}
+        {form.formState.errors.root?.serverError ? (
+          <p className="text-[12px] text-destructive">
             {form.formState.errors.root.serverError.message}
           </p>
-        )}
-        <form onSubmit={form.handleSubmit(onSubmit)} noValidate>
-          {rooms.length > 0 && (
+        ) : null}
+
+        <form onSubmit={form.handleSubmit(onSubmit)} noValidate className="space-y-4">
+          {rooms.length > 0 ? (
             <Controller
               control={form.control}
               name="roomId"
@@ -126,49 +130,72 @@ const SessionRow = ({
                   onValueChange={field.onChange}
                   value={field.value}
                   name="roomId"
-                  defaultValue="7"
-                  required={true}
+                  className="space-y-2"
                 >
-                  <div className="flex items-center gap-3 mt-4">
-                    <RadioGroupItem
-                      value={rooms[0].id.toString()}
-                      id={rooms[0].id.toString()}
-                    />
-                    <Label htmlFor={rooms[0].id.toString()}>
-                      {rooms[0].name} (Capacity: {rooms[0].capacity})
-                    </Label>
-                  </div>
-                  <div className="flex items-center gap-3">
-                    <RadioGroupItem
-                      value={rooms[1].id.toString()}
-                      id={rooms[1].id.toString()}
-                    />
-                    <Label htmlFor={rooms[1].id.toString()}>
-                      {rooms[1].name} (Capacity: {rooms[1].capacity})
-                    </Label>
-                  </div>
-                  <div className="flex items-center gap-3">
-                    <RadioGroupItem
-                      value={rooms[2].id.toString()}
-                      id={rooms[2].id.toString()}
-                    />
-                    <Label htmlFor={rooms[2].id.toString()}>
-                      {rooms[2].name} (Capacity: {rooms[2].capacity})
-                    </Label>
-                  </div>
+                  {rooms.map((room) => {
+                    const tooSmall = room.capacity < session.capacity;
+                    const isCurrent = room.id === session.roomId;
+                    const inputId = `edit-room-${session.id}-${room.id}`;
+
+                    return (
+                      <label
+                        key={room.id}
+                        htmlFor={inputId}
+                        className={`flex items-center justify-between gap-3 rounded-[8px] border px-3 py-2.5 text-[14px] ${
+                          tooSmall
+                            ? "opacity-50 cursor-not-allowed border-border"
+                            : "cursor-pointer border-border hover:bg-muted/50"
+                        }`}
+                      >
+                        <span className="flex items-center gap-3 min-w-0">
+                          <RadioGroupItem
+                            value={room.id.toString()}
+                            id={inputId}
+                            disabled={tooSmall}
+                          />
+                          <Label
+                            htmlFor={inputId}
+                            className={
+                              tooSmall ? "cursor-not-allowed" : "cursor-pointer"
+                            }
+                          >
+                            {room.name}
+                          </Label>
+                        </span>
+                        <span className="font-mono text-[12px] tabular-nums text-muted-foreground shrink-0">
+                          {tooSmall
+                            ? `Too small (${room.capacity})`
+                            : isCurrent
+                              ? `Current · ${room.capacity} seats`
+                              : `Max ${room.capacity} seats`}
+                        </span>
+                      </label>
+                    );
+                  })}
                 </RadioGroup>
               )}
             />
+          ) : (
+            <p className="text-[13px] text-muted-foreground">
+              No rooms available
+            </p>
           )}
-          <DialogFooter>
-            <Button
-              className="mt-4"
+
+          <DialogFooter className="gap-2">
+            <button
+              type="button"
+              onClick={() => setOpen(false)}
+              className={dashSecondaryBtn}
+            >
+              Cancel
+            </button>
+            <button
               type="submit"
               disabled={form.formState.isSubmitting}
+              className={dashPrimaryBtn}
             >
-              {form.formState.isSubmitting ? <Loader /> : null}
-              Save changes
-            </Button>
+              {form.formState.isSubmitting ? <Loader /> : "Save changes"}
+            </button>
           </DialogFooter>
         </form>
       </DialogContent>
@@ -176,43 +203,64 @@ const SessionRow = ({
   );
 };
 
-export const sessionColumns: ColumnDef<ClassSessionWithRoomAndTrainer>[] = [
-  {
-    id: "actions",
-    cell: ({ row }) => <SessionRow session={row.original} />,
-  },
-  {
-    accessorKey: "room.name",
-    header: "Room",
-  },
-  {
-    accessorKey: "name",
-    header: "Session",
-  },
-  {
-    accessorKey: "capacity",
-    header: "Spots",
-  },
-  {
-    accessorKey: "trainer.name",
-    header: "Trainer",
-  },
-  {
-    accessorKey: "dateTime",
-    header: "Date",
-    cell: ({ row }) => {
-      const value = row.getValue<Date>("dateTime");
-
-      const date = new Date(value);
-      const formatted =
-        date.toLocaleDateString("en-CA") +
-        " " +
-        date.toLocaleTimeString("en-CA", {
-          hour: "2-digit",
-          minute: "2-digit",
-        });
-
-      return formatted;
+export function createSessionColumns(
+  rooms: Room[],
+): ColumnDef<ClassSessionWithRoomAndTrainer>[] {
+  return [
+    {
+      accessorKey: "room.name",
+      header: "Room",
+      cell: ({ row }) => (
+        <span className="font-medium text-[var(--dash-text-primary)]">
+          {row.original.room.name}
+        </span>
+      ),
     },
-  },
-];
+    {
+      accessorKey: "name",
+      header: "Session",
+      cell: ({ row }) => (
+        <span className="text-[var(--dash-text-primary)] whitespace-normal">
+          {row.getValue<string>("name")}
+        </span>
+      ),
+    },
+    {
+      accessorKey: "trainer.name",
+      header: "Trainer",
+      cell: ({ row }) => (
+        <span className="text-[var(--dash-text-secondary)]">
+          {row.original.trainer.name}
+        </span>
+      ),
+    },
+    {
+      accessorKey: "capacity",
+      header: "Seats",
+      cell: ({ row }) => (
+        <CapacityCell
+          booked={row.original._count?.bookings}
+          capacity={row.original.capacity}
+        />
+      ),
+    },
+    {
+      accessorKey: "dateTime",
+      header: "Date & time",
+      cell: ({ row }) => (
+        <span className="font-mono text-[12px] tabular-nums text-[var(--dash-text-secondary)]">
+          {formatSessionDateTime(row.getValue<Date>("dateTime"))}
+        </span>
+      ),
+    },
+    {
+      id: "actions",
+      header: () => <span className="sr-only">Action</span>,
+      cell: ({ row }) => (
+        <div className="flex justify-end">
+          <SessionRow session={row.original} rooms={rooms} />
+        </div>
+      ),
+    },
+  ];
+}
