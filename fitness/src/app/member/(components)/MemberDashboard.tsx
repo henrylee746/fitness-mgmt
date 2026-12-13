@@ -11,53 +11,46 @@ import {
 import { MemberWithBookingsAndMetrics } from "@/lib/types";
 import { Booking } from "@/lib/types";
 
+function renderBookingList(bookings: Booking[] | null, itemClassName: string) {
+  if (!bookings) return null;
+  if (bookings.length === 0) return "N/A";
+  return bookings.map((booking: Booking) => (
+    <li key={booking.classSessionId} className={itemClassName}>
+      {booking.classSession.name}
+    </li>
+  ));
+}
+
 export const MemberDashboard = async ({
   member,
 }: {
   member: MemberWithBookingsAndMetrics | null;
 }) => {
-  const currWeight =
-    member?.metrics && member?.metrics.length > 0
-      ? member?.metrics[member.metrics.length - 1]?.weight
-      : null;
-  const lastSubmitted =
-    member?.metrics && member?.metrics.length > 0
-      ? member?.metrics[member.metrics.length - 1]?.timestamp
-      : null;
-  const weightGoal =
-    member?.metrics && member?.metrics.length > 0
-      ? member?.metrics[member.metrics.length - 1]?.weightGoal
-      : null;
-  const pastClasses = member
-    ? member?.bookings.filter(
-        (booking: Booking) => booking.classSession.dateTime < new Date(),
-      ).length > 0
-      ? member?.bookings.map((booking: Booking) => (
-          <div key={booking.classSessionId}>
-            {booking.classSession.dateTime < new Date() ? (
-              <li className="list-disc text-muted-foreground text-sm">
-                {booking.classSession.name}
-              </li>
-            ) : null}
-          </div>
-        ))
-      : "N/A"
+  const latestMetric = member?.metrics?.[0];
+  const currWeight = latestMetric?.weight ?? null;
+  const lastSubmitted = latestMetric?.timestamp ?? null;
+  const weightGoal = latestMetric?.weightGoal ?? null;
+
+  const now = new Date();
+  const pastBookings = member
+    ? member.bookings.filter(
+        (booking: Booking) => new Date(booking.classSession.dateTime) < now,
+      )
     : null;
-  const upcomingClasses = member
-    ? member?.bookings.filter(
-        (booking: Booking) => booking.classSession.dateTime > new Date(),
-      ).length > 0
-      ? member?.bookings.map((booking: Booking) => (
-          <div key={booking.classSessionId}>
-            {booking.classSession.dateTime > new Date() ? (
-              <li className="list-disc text-primary font-semibold">
-                {booking.classSession.name}
-              </li>
-            ) : null}
-          </div>
-        ))
-      : "N/A"
+  const upcomingBookings = member
+    ? member.bookings.filter(
+        (booking: Booking) => new Date(booking.classSession.dateTime) >= now,
+      )
     : null;
+
+  const pastClasses = renderBookingList(
+    pastBookings,
+    "list-disc text-muted-foreground text-sm",
+  );
+  const upcomingClasses = renderBookingList(
+    upcomingBookings,
+    "list-disc text-primary font-semibold",
+  );
 
   return (
     <Card className="w-full xl:max-w-2xl lg:max-w-lg md:max-w-md sm:max-w-sm max-w-xs">
