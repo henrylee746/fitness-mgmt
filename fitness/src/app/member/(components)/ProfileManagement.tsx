@@ -215,6 +215,7 @@ export const ProfileManagement = ({
           </div>
           <Button
             type="submit"
+            disabled={form.formState.isSubmitting}
             className="w-full mt-4 cursor-pointer"
             variant="secondary"
           >
@@ -278,7 +279,11 @@ export const ProfileManagement = ({
               </p>
             )}
           </div>
-          <Button type="submit" className="w-full cursor-pointer">
+          <Button
+            type="submit"
+            disabled={fitnessForm.formState.isSubmitting}
+            className="w-full cursor-pointer"
+          >
             Update
             {fitnessForm.formState.isSubmitting ? <Loader /> : null}
           </Button>
