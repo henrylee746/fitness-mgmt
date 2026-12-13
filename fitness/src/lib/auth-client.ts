@@ -3,6 +3,7 @@ import { createAuthClient } from "better-auth/react";
 import { nextCookies } from "better-auth/next-js";
 import { ac, member, trainer, admin } from "./permissions";
 import { organizationClient } from "better-auth/client/plugins";
+import { useHydrated } from "./use-hydrated";
 
 let signingOut = false;
 const signOutListeners = new Set<() => void>();
@@ -93,6 +94,7 @@ if (typeof window !== "undefined") {
 
 export function useStableSession() {
   const session = authClient.useSession();
+  const hydrated = useHydrated();
   const hasResolved = useSyncExternalStore(
     subscribeSessionResolved,
     getSessionResolved,
@@ -105,8 +107,11 @@ export function useStableSession() {
     }
   }, [session.isPending]);
 
+  // The server has no client session, so hydration must render the pending state
+  // even when the client already has an answer.
   return {
     ...session,
-    isPending: !hasResolved && session.isPending,
+    data: hydrated ? session.data : null,
+    isPending: !hydrated || (!hasResolved && session.isPending),
   };
 }
