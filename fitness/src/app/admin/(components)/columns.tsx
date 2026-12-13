@@ -26,8 +26,6 @@ import { toast } from "sonner";
 import { z } from "zod";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm, Controller } from "react-hook-form";
-import { useEffect, useState } from "react";
-import { getRooms } from "@/lib/actions";
 
 const formSchema = z.object({
   sessionId: z.string().min(1, { message: "Session is required" }),
@@ -38,24 +36,16 @@ type FormData = z.infer<typeof formSchema>;
 
 const SessionRow = ({
   session,
+  rooms,
 }: {
   session: ClassSessionWithRoomAndTrainer;
+  rooms: Room[];
 }) => {
-  const [rooms, setRooms] = useState<Room[]>([]);
-
-  useEffect(() => {
-    const getSessionRooms = async () => {
-      const sessionRooms = await getRooms();
-      setRooms(sessionRooms);
-    };
-    getSessionRooms();
-  }, []);
-
   const form = useForm<FormData>({
     resolver: zodResolver(formSchema),
     defaultValues: {
       sessionId: session.id.toString(),
-      roomId: "",
+      roomId: session.roomId.toString(),
     },
   });
 
@@ -72,7 +62,10 @@ const SessionRow = ({
         return;
       }
       toast.success("Session room updated successfully");
-      form.reset();
+      form.reset({
+        sessionId: session.id.toString(),
+        roomId: data.roomId,
+      });
     } catch {
       form.setError("root.serverError", {
         message: "Failed to update session room",
@@ -82,7 +75,16 @@ const SessionRow = ({
   };
 
   return (
-    <Dialog>
+    <Dialog
+      onOpenChange={(open) => {
+        if (open) {
+          form.reset({
+            sessionId: session.id.toString(),
+            roomId: session.roomId.toString(),
+          });
+        }
+      }}
+    >
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <Button variant="ghost" className="h-8 w-8 p-0">
@@ -117,7 +119,7 @@ const SessionRow = ({
           </p>
         )}
         <form onSubmit={form.handleSubmit(onSubmit)} noValidate>
-          {rooms.length > 0 && (
+          {rooms.length > 0 ? (
             <Controller
               control={form.control}
               name="roomId"
@@ -126,45 +128,36 @@ const SessionRow = ({
                   onValueChange={field.onChange}
                   value={field.value}
                   name="roomId"
-                  defaultValue="7"
                   required={true}
+                  className="mt-4"
                 >
-                  <div className="flex items-center gap-3 mt-4">
-                    <RadioGroupItem
-                      value={rooms[0].id.toString()}
-                      id={rooms[0].id.toString()}
-                    />
-                    <Label htmlFor={rooms[0].id.toString()}>
-                      {rooms[0].name} (Capacity: {rooms[0].capacity})
-                    </Label>
-                  </div>
-                  <div className="flex items-center gap-3">
-                    <RadioGroupItem
-                      value={rooms[1].id.toString()}
-                      id={rooms[1].id.toString()}
-                    />
-                    <Label htmlFor={rooms[1].id.toString()}>
-                      {rooms[1].name} (Capacity: {rooms[1].capacity})
-                    </Label>
-                  </div>
-                  <div className="flex items-center gap-3">
-                    <RadioGroupItem
-                      value={rooms[2].id.toString()}
-                      id={rooms[2].id.toString()}
-                    />
-                    <Label htmlFor={rooms[2].id.toString()}>
-                      {rooms[2].name} (Capacity: {rooms[2].capacity})
-                    </Label>
-                  </div>
+                  {rooms.map((room) => {
+                    const radioId = `edit-room-${session.id}-${room.id}`;
+                    return (
+                      <div className="flex items-center gap-3" key={room.id}>
+                        <RadioGroupItem
+                          value={room.id.toString()}
+                          id={radioId}
+                        />
+                        <Label htmlFor={radioId}>
+                          {room.name} (Capacity: {room.capacity})
+                        </Label>
+                      </div>
+                    );
+                  })}
                 </RadioGroup>
               )}
             />
+          ) : (
+            <p className="text-sm text-muted-foreground mt-4">
+              No rooms available.
+            </p>
           )}
           <DialogFooter>
             <Button
               className="mt-4"
               type="submit"
-              disabled={form.formState.isSubmitting}
+              disabled={form.formState.isSubmitting || rooms.length === 0}
             >
               {form.formState.isSubmitting ? <Loader /> : null}
               Save changes
@@ -176,43 +169,47 @@ const SessionRow = ({
   );
 };
 
-export const sessionColumns: ColumnDef<ClassSessionWithRoomAndTrainer>[] = [
-  {
-    id: "actions",
-    cell: ({ row }) => <SessionRow session={row.original} />,
-  },
-  {
-    accessorKey: "room.name",
-    header: "Room",
-  },
-  {
-    accessorKey: "name",
-    header: "Session",
-  },
-  {
-    accessorKey: "capacity",
-    header: "Spots",
-  },
-  {
-    accessorKey: "trainer.name",
-    header: "Trainer",
-  },
-  {
-    accessorKey: "dateTime",
-    header: "Date",
-    cell: ({ row }) => {
-      const value = row.getValue<Date>("dateTime");
-
-      const date = new Date(value);
-      const formatted =
-        date.toLocaleDateString("en-CA") +
-        " " +
-        date.toLocaleTimeString("en-CA", {
-          hour: "2-digit",
-          minute: "2-digit",
-        });
-
-      return formatted;
+export function createSessionColumns(
+  rooms: Room[],
+): ColumnDef<ClassSessionWithRoomAndTrainer>[] {
+  return [
+    {
+      id: "actions",
+      cell: ({ row }) => <SessionRow session={row.original} rooms={rooms} />,
     },
-  },
-];
+    {
+      accessorKey: "room.name",
+      header: "Room",
+    },
+    {
+      accessorKey: "name",
+      header: "Session",
+    },
+    {
+      accessorKey: "capacity",
+      header: "Spots",
+    },
+    {
+      accessorKey: "trainer.name",
+      header: "Trainer",
+    },
+    {
+      accessorKey: "dateTime",
+      header: "Date",
+      cell: ({ row }) => {
+        const value = row.getValue<Date>("dateTime");
+
+        const date = new Date(value);
+        const formatted =
+          date.toLocaleDateString("en-CA") +
+          " " +
+          date.toLocaleTimeString("en-CA", {
+            hour: "2-digit",
+            minute: "2-digit",
+          });
+
+        return formatted;
+      },
+    },
+  ];
+}

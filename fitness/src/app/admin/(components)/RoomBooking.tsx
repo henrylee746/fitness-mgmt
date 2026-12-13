@@ -7,15 +7,20 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { IconDoor } from "@tabler/icons-react";
-import { sessionColumns } from "./columns";
-import { ClassSessionWithRoomAndTrainer } from "@/lib/types";
+import { useMemo } from "react";
+import { createSessionColumns } from "./columns";
+import { ClassSessionWithRoomAndTrainer, Room } from "@/lib/types";
 import { DataTable } from "./data-table";
 
 export const RoomBooking = ({
   sessions,
+  rooms,
 }: {
   sessions: ClassSessionWithRoomAndTrainer[];
+  rooms: Room[];
 }) => {
+  const columns = useMemo(() => createSessionColumns(rooms), [rooms]);
+
   return (
     <Card className="w-full xl:max-w-xl sm:max-w-lg max-w-xs">
       <CardHeader>
@@ -33,7 +38,7 @@ export const RoomBooking = ({
         </CardDescription>
       </CardHeader>
       <CardContent>
-        <DataTable columns={sessionColumns} data={sessions} />
+        <DataTable columns={columns} data={sessions} />
       </CardContent>
     </Card>
   );
