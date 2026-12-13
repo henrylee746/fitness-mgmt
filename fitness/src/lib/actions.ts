@@ -70,6 +70,25 @@ function isUniqueConstraintError(error: unknown): boolean {
   );
 }
 
+async function requireAdmin(): Promise<{ success: false; error: string } | null> {
+  const session = await getSession();
+  if (!session?.user?.id) {
+    return { success: false, error: "Unauthorized" };
+  }
+  if ((await getActiveMemberRole()) !== "admin") {
+    return { success: false, error: "Forbidden: admin access required" };
+  }
+  return null;
+}
+
+/* Returns the distinct class session ids, or null if any entry is not a positive int4 */
+function parseSessionIds(entries: FormDataEntryValue[]): number[] | null {
+  const ids = entries.map((entry) =>
+    typeof entry === "string" && /^\s*\d+\s*$/.test(entry) ? Number(entry) : NaN,
+  );
+  return ids.every((id) => isValidPgInt4(id) && id > 0) ? [...new Set(ids)] : null;
+}
+
 /*
  * @returns The session object
  * @throws An error if the session cannot be loaded
@@ -238,6 +257,9 @@ export async function updateRole(
 export async function updateSessionRoom(
   formData: FormData,
 ): Promise<{ success: boolean; error?: string }> {
+  const authError = await requireAdmin();
+  if (authError) return authError;
+
   const sessionId = formData.get("sessionId");
   const roomId = formData.get("roomId");
 
@@ -325,6 +347,9 @@ export async function updateSessionRoom(
 export async function createSession(
   formData: FormData,
 ): Promise<{ success: boolean; error?: string }> {
+  const authError = await requireAdmin();
+  if (authError) return authError;
+
   const sessionName = formData.get("sessionName") as string;
   const capacity = Number(formData.get("capacity"));
   const trainerId = formData.get("trainer") as string;
@@ -387,8 +412,16 @@ export async function createSession(
 export const registerMember = async (
   formData: FormData,
 ): Promise<{ organizationId: string; role: string }> => {
-  const userId = formData.get("userId") as string;
-  const email = formData.get("email") as string;
+  const session = await getSession();
+  if (!session?.user?.id) {
+    throw new Error("Unauthorized");
+  }
+  const submittedUserId = formData.get("userId");
+  if (submittedUserId && submittedUserId !== session.user.id) {
+    throw new Error("Forbidden: user mismatch");
+  }
+  const userId = session.user.id;
+  const email = session.user.email;
   const firstName = formData.get("firstName") as string;
   const lastName = formData.get("lastName") as string;
   const requestedRole = (formData.get("role") as string)?.trim() ?? "";
@@ -453,17 +486,27 @@ export const registerMember = async (
 export const updateMember = async (
   formData: FormData,
 ): Promise<{ success: boolean; error?: string }> => {
-  const userId = formData.get("userId") as string;
-  const email = formData.get("email") as string | null;
-  const firstName = formData.get("firstName") as string | null;
-  const lastName = formData.get("lastName") as string | null;
+  const session = await getSession();
+  if (!session?.user?.id) {
+    return { success: false, error: "Unauthorized" };
+  }
+  const userId = session.user.id;
+  const submittedUserId = formData.get("userId");
+  const submittedMemberId = formData.get("memberId");
+  if (submittedUserId && submittedUserId !== userId) {
+    return { success: false, error: "Forbidden: you can only update your own profile" };
+  }
+
+  const field = (name: string) => {
+    const value = formData.get(name);
+    return typeof value === "string" ? value.trim() || null : null;
+  };
+  const email = field("email");
+  const firstName = field("firstName");
+  const lastName = field("lastName");
 
   if (!email && !firstName && !lastName)
     return { success: false, error: "No fields to update" };
-
-  if (!userId) {
-    return { success: false, error: "Member not found" };
-  }
 
   const memberUpdateData: Prisma.MemberUpdateManyMutationInput = {};
   const userUpdateData: Prisma.UserUpdateInput = {};
@@ -480,12 +523,15 @@ export const updateMember = async (
     // Ensures row lock, cooldown enforcement, and both updates are atomic
     const result = await prisma.$transaction(async (tx) => {
       const rows = await tx.$queryRaw<
-        Array<{ firstName: string; lastName: string }>
-      >`SELECT "firstName", "lastName" FROM "member" WHERE "userId" = ${userId} FOR UPDATE`;
+        Array<{ id: number; firstName: string; lastName: string }>
+      >`SELECT "id", "firstName", "lastName" FROM "member" WHERE "userId" = ${userId} FOR UPDATE`;
 
       const existingMember = rows[0];
       if (!existingMember) {
         return { success: false, error: "Member not found" };
+      }
+      if (submittedMemberId && Number(submittedMemberId) !== existingMember.id) {
+        return { success: false, error: "Forbidden: you can only update your own profile" };
       }
 
       const now = new Date();
@@ -644,18 +690,27 @@ export const registerSessions = async (
   _prevState: { success: boolean; error?: string },
   formData: FormData,
 ): Promise<{ success: boolean; error?: string }> => {
-  const ids = formData.getAll("sessionIds") as string[];
-  const memberId = formData.get("memberId") as string;
+  const session = await getSession();
+  if (!session?.user?.id) {
+    return { success: false, error: "Unauthorized" };
+  }
+  const member = await prisma.member.findUnique({
+    where: { userId: session.user.id },
+    select: { id: true },
+  });
+  if (!member) {
+    return { success: false, error: "Member not found" };
+  }
+  const submittedMemberId = formData.get("memberId");
+  if (submittedMemberId && Number(submittedMemberId) !== member.id) {
+    return { success: false, error: "Forbidden: you can only register sessions for yourself" };
+  }
 
-  if (ids.length === 0) return { success: true };
-
-  const parsedMemberId = Number(memberId);
-  const parsedSessionIds = ids.map((id) => Number(id));
-  if (
-    !isValidPgInt4(parsedMemberId) ||
-    parsedSessionIds.some((id) => !isValidPgInt4(id))
-  ) {
-    return { success: false, error: "Failed to create booking" };
+  const entries = formData.getAll("sessionIds");
+  if (entries.length === 0) return { success: true };
+  const sessionIds = parseSessionIds(entries);
+  if (!sessionIds) {
+    return { success: false, error: "Invalid session selection" };
   }
 
   try {
@@ -663,10 +718,10 @@ export const registerSessions = async (
       const onCooldown = await acquireMemberActionCooldown(
         tx,
         ADVISORY_LOCK_KEYS.bookings,
-        parsedMemberId,
+        member.id,
         async () => {
           const lastBooking = await tx.booking.findFirst({
-            where: { memberId: parsedMemberId },
+            where: { memberId: member.id },
             orderBy: { createdAt: "desc" },
             select: { createdAt: true },
           });
@@ -681,29 +736,40 @@ export const registerSessions = async (
         };
       }
 
-      const hasDuplicateInput =
-        new Set(parsedSessionIds).size !== parsedSessionIds.length;
-      const existingBooking = hasDuplicateInput
-        ? null
-        : await tx.booking.findFirst({
-            where: {
-              memberId: parsedMemberId,
-              classSessionId: { in: parsedSessionIds },
-            },
-            select: { id: true },
-          });
+      // Lock the classes so two members cannot both take the last spot. Id order avoids deadlocks.
+      await tx.$queryRaw`SELECT "id" FROM "class_session" WHERE "id" = ANY(${sessionIds}::int[]) ORDER BY "id" FOR UPDATE`;
+      const classes = await tx.classSession.findMany({
+        where: { id: { in: sessionIds } },
+        select: {
+          name: true,
+          dateTime: true,
+          capacity: true,
+          bookings: { select: { memberId: true } },
+        },
+      });
 
-      if (hasDuplicateInput || existingBooking) {
+      if (classes.length !== sessionIds.length) {
+        return { success: false, error: "One or more selected sessions were not found" };
+      }
+      if (classes.some((c) => c.bookings.some((b) => b.memberId === member.id))) {
         return {
           success: false,
           error: "You are already registered for one or more of these sessions",
         };
       }
+      const now = new Date();
+      if (classes.some((c) => c.dateTime < now)) {
+        return { success: false, error: "Cannot register for past sessions" };
+      }
+      const full = classes.find((c) => c.bookings.length >= c.capacity);
+      if (full) {
+        return { success: false, error: `Session "${full.name}" is full` };
+      }
 
-      for (const classSessionId of parsedSessionIds) {
+      for (const classSessionId of sessionIds) {
         await tx.booking.create({
           data: {
-            memberId: parsedMemberId,
+            memberId: member.id,
             classSessionId,
           },
         });
