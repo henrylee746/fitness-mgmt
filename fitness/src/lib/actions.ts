@@ -9,6 +9,65 @@ import {
   MemberWithBookingsAndMetrics,
   Room,
 } from "@/lib/types";
+import type { Prisma } from "../../generated/prisma/client";
+
+const COOLDOWN_SECONDS = 30;
+const ADVISORY_LOCK_KEYS = {
+  metrics: 1001,
+  bookings: 1002,
+} as const;
+
+function getCooldownCutoff(now: Date = new Date()): Date {
+  return new Date(now.getTime() - COOLDOWN_SECONDS * 1000);
+}
+
+function isWithinCooldown(
+  lastTimestamp: Date | null | undefined,
+  cutoff: Date = getCooldownCutoff(),
+): boolean {
+  return lastTimestamp != null && lastTimestamp.getTime() > cutoff.getTime();
+}
+
+function isValidPgInt4(value: number): boolean {
+  return Number.isInteger(value) && value >= -2147483648 && value <= 2147483647;
+}
+
+async function acquireMemberActionCooldown(
+  tx: Prisma.TransactionClient,
+  lockNamespace: number,
+  memberId: number,
+  getLastTimestamp: () => Promise<Date | null>,
+): Promise<boolean> {
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(CAST(${lockNamespace} AS INTEGER), CAST(${memberId} AS INTEGER))`;
+  const lastTimestamp = await getLastTimestamp();
+  return isWithinCooldown(lastTimestamp);
+}
+
+function isUniqueConstraintError(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  const msg = error.message.toLowerCase();
+  if (
+    msg.includes("unique constraint") ||
+    msg.includes("uniqueconstraintviolation")
+  ) {
+    return true;
+  }
+  const cause = (
+    error as {
+      cause?: {
+        kind?: string;
+        originalCode?: string;
+        originalMessage?: string;
+      };
+    }
+  ).cause;
+  return (
+    cause?.kind === "UniqueConstraintViolation" ||
+    cause?.originalCode === "23505" ||
+    Boolean(cause?.originalMessage?.toLowerCase().includes("unique constraint")) ||
+    (error as { code?: string }).code === "P2002"
+  );
+}
 
 /*
  * @returns The session object
@@ -165,70 +224,76 @@ export async function updateSessionRoom(
     return { success: false, error: "Missing sessionId or room" };
   }
 
-  const COOLDOWN_SECONDS = 30;
-
-  const lastUpdate = await prisma.classSession.findFirst({
-    where: { id: Number(sessionId) },
-    select: { updatedAt: true },
-  });
-
-  if (lastUpdate) {
-    const secondsSince = (Date.now() - lastUpdate.updatedAt.getTime()) / 1000;
-    if (secondsSince < COOLDOWN_SECONDS) {
-      return {
-        success: false,
-        error: "You must wait 30 seconds between updating a session room",
-      };
-    }
-  }
-
-  // Get current class session to check its capacity
-  const classSession = await prisma.classSession.findUnique({
-    where: { id: Number(sessionId) },
-    select: { capacity: true },
-  });
-
-  if (!classSession) {
-    return { success: false, error: "Session not found" };
-  }
-
-  let room;
-  try {
-    room = await prisma.room.findUnique({
-      where: { id: Number(roomId) },
-      select: { capacity: true },
-    });
-  } catch {
+  const parsedSessionId = Number(sessionId);
+  const parsedRoomId = Number(roomId);
+  if (!isValidPgInt4(parsedSessionId) || !isValidPgInt4(parsedRoomId)) {
     return { success: false, error: "Failed to update session room" };
   }
 
-  if (!room) {
-    return { success: false, error: "Room not found" };
-  }
-
-  /*Client-side validation
-  but there is also a trigger in the database that will throw an error
-  if the session capacity exceeds the room capacity
-  */
-  if (classSession.capacity > room.capacity) {
-    return {
-      success: false,
-      error: `Session capacity (${classSession.capacity}) cannot exceed room capacity (${room.capacity})`,
-    };
-  }
-
   try {
-    await prisma.classSession.update({
-      where: { id: Number(sessionId) },
-      data: { roomId: Number(roomId) },
+    const result = await prisma.$transaction(async (tx) => {
+      // Get current class session to check its capacity
+      const classSession = await tx.classSession.findUnique({
+        where: { id: parsedSessionId },
+        select: { capacity: true },
+      });
+
+      if (!classSession) {
+        return { success: false, error: "Session not found" };
+      }
+
+      const room = await tx.room.findUnique({
+        where: { id: parsedRoomId },
+        select: { capacity: true },
+      });
+
+      if (!room) {
+        return { success: false, error: "Room not found" };
+      }
+
+      /*Client-side validation
+      but there is also a trigger in the database that will throw an error
+      if the session capacity exceeds the room capacity
+      */
+      if (classSession.capacity > room.capacity) {
+        return {
+          success: false,
+          error: `Session capacity (${classSession.capacity}) cannot exceed room capacity (${room.capacity})`,
+        };
+      }
+
+      const now = new Date();
+      const updated = await tx.classSession.updateMany({
+        where: {
+          id: parsedSessionId,
+          updatedAt: { lte: getCooldownCutoff(now) },
+        },
+        data: {
+          roomId: parsedRoomId,
+          updatedAt: now,
+        },
+      });
+
+      if (updated.count === 0) {
+        return {
+          success: false,
+          error: "You must wait 30 seconds between updating a session room",
+        };
+      }
+
+      return { success: true };
     });
+
+    if (!result.success) {
+      return result;
+    }
+
     // Re-fetch the table data after updating
     revalidatePath("/admin");
+    return { success: true };
   } catch {
     return { success: false, error: "Failed to update session room" };
   }
-
-  return { success: true };
 }
 
 /*
@@ -366,38 +431,19 @@ export const updateMember = async (
   formData: FormData,
 ): Promise<{ success: boolean; error?: string }> => {
   const userId = formData.get("userId") as string;
-  const memberId = formData.get("memberId") as string;
   const email = formData.get("email") as string | null;
   const firstName = formData.get("firstName") as string | null;
   const lastName = formData.get("lastName") as string | null;
 
-  const memberUpdateData: Record<string, unknown> = {};
-  const userUpdateData: Record<string, unknown> = {};
-
   if (!email && !firstName && !lastName)
     return { success: false, error: "No fields to update" };
 
-  const COOLDOWN_SECONDS = 30;
-
-  //Finds most recent update for the member and grabs only the updatedAt field
-  const lastUpdate = await prisma.member.findFirst({
-    where: {
-      id: Number(memberId),
-    },
-    select: {
-      updatedAt: true,
-    },
-  });
-
-  if (lastUpdate) {
-    const secondsSince = (Date.now() - lastUpdate.updatedAt.getTime()) / 1000;
-    if (secondsSince < COOLDOWN_SECONDS) {
-      return {
-        success: false,
-        error: "You must wait 30 seconds between updating your profile",
-      };
-    }
+  if (!userId) {
+    return { success: false, error: "Member not found" };
   }
+
+  const memberUpdateData: Prisma.MemberUpdateManyMutationInput = {};
+  const userUpdateData: Prisma.UserUpdateInput = {};
 
   // Update Member fields
   if (email) memberUpdateData.email = email;
@@ -406,36 +452,63 @@ export const updateMember = async (
 
   // Update User fields (email and name)
   if (email) userUpdateData.email = email;
-  try {
-    // Ensures both updates are atomic (both succeed or both fail)
-    await prisma.$transaction(async (tx) => {
-      if (firstName || lastName) {
-        // Construct full name for User model using a consistent read
-        const member = await tx.member.findUnique({
-          where: { userId },
-          select: { firstName: true, lastName: true },
-        });
 
-        const updatedFirstName = firstName || member?.firstName || "";
-        const updatedLastName = lastName || member?.lastName || "";
-        userUpdateData.name = `${updatedFirstName} ${updatedLastName}`;
+  try {
+    // Ensures row lock, cooldown enforcement, and both updates are atomic
+    const result = await prisma.$transaction(async (tx) => {
+      const rows = await tx.$queryRaw<
+        Array<{ firstName: string; lastName: string }>
+      >`SELECT "firstName", "lastName" FROM "member" WHERE "userId" = ${userId} FOR UPDATE`;
+
+      const existingMember = rows[0];
+      if (!existingMember) {
+        return { success: false, error: "Member not found" };
       }
 
-      await tx.member.update({
-        where: { userId },
-        data: memberUpdateData,
+      const now = new Date();
+      const txUserData: Prisma.UserUpdateInput = { ...userUpdateData };
+      if (firstName || lastName) {
+        // Construct full name for User model using the locked member row
+        const updatedFirstName = firstName || existingMember.firstName || "";
+        const updatedLastName = lastName || existingMember.lastName || "";
+        txUserData.name = `${updatedFirstName} ${updatedLastName}`;
+      }
+
+      const updated = await tx.member.updateMany({
+        where: {
+          userId,
+          updatedAt: { lte: getCooldownCutoff(now) },
+        },
+        data: {
+          ...memberUpdateData,
+          updatedAt: now,
+        },
       });
+
+      if (updated.count === 0) {
+        return {
+          success: false,
+          error: "You must wait 30 seconds between updating your profile",
+        };
+      }
 
       await tx.user.update({
         where: { id: userId },
-        data: userUpdateData,
+        data: txUserData,
       });
+
+      return { success: true };
     });
+
+    if (!result.success) {
+      return result;
+    }
+
     revalidatePath("/member", "page");
+    return { success: true };
   } catch {
     return { success: false, error: "Failed to update member profile" };
   }
-  return { success: true };
 };
 
 /*
@@ -454,44 +527,54 @@ export const updateMetrics = async (
     return { success: false, error: "Missing required fields" };
   }
 
-  const COOLDOWN_SECONDS = 30;
-
-  //Finds most recent metric for the member and grabs only the timestamp field
-  const lastMetric = await prisma.healthMetric.findFirst({
-    where: {
-      memberId: Number(memberId),
-    },
-    orderBy: {
-      timestamp: "desc",
-    },
-    select: {
-      timestamp: true,
-    },
-  });
-
-  if (lastMetric) {
-    const secondsSince = (Date.now() - lastMetric.timestamp.getTime()) / 1000;
-    if (secondsSince < COOLDOWN_SECONDS) {
-      return {
-        success: false,
-        error: "You must wait 30 seconds between updating your metrics",
-      };
-    }
+  const parsedMemberId = Number(memberId);
+  if (!isValidPgInt4(parsedMemberId)) {
+    return { success: false, error: "Failed to create health metric" };
   }
 
   try {
-    await prisma.healthMetric.create({
-      data: {
-        weight: Number(weight),
-        weightGoal: Number(weightGoal),
-        memberId: Number(memberId),
-      },
+    const result = await prisma.$transaction(async (tx) => {
+      const onCooldown = await acquireMemberActionCooldown(
+        tx,
+        ADVISORY_LOCK_KEYS.metrics,
+        parsedMemberId,
+        async () => {
+          const lastMetric = await tx.healthMetric.findFirst({
+            where: { memberId: parsedMemberId },
+            orderBy: { timestamp: "desc" },
+            select: { timestamp: true },
+          });
+          return lastMetric?.timestamp ?? null;
+        },
+      );
+
+      if (onCooldown) {
+        return {
+          success: false,
+          error: "You must wait 30 seconds between updating your metrics",
+        };
+      }
+
+      await tx.healthMetric.create({
+        data: {
+          weight: Number(weight),
+          weightGoal: Number(weightGoal),
+          memberId: parsedMemberId,
+        },
+      });
+
+      return { success: true };
     });
+
+    if (!result.success) {
+      return result;
+    }
+
     revalidatePath("/member", "page");
+    return { success: true };
   } catch {
     return { success: false, error: "Failed to create health metric" };
   }
-  return { success: true };
 };
 
 /*
@@ -506,49 +589,79 @@ export const registerSessions = async (
   const ids = formData.getAll("sessionIds") as string[];
   const memberId = formData.get("memberId") as string;
 
-  const COOLDOWN_SECONDS = 30;
+  if (ids.length === 0) return { success: true };
 
-  const lastBooking = await prisma.booking.findFirst({
-    where: {
-      memberId: Number(memberId),
-    },
-    orderBy: {
-      createdAt: "desc",
-    },
-    select: {
-      createdAt: true,
-    },
-  });
-
-  if (lastBooking) {
-    const secondsSince = (Date.now() - lastBooking.createdAt.getTime()) / 1000;
-    if (secondsSince < COOLDOWN_SECONDS) {
-      return {
-        success: false,
-        error: "You must wait 30 seconds between booking sessions",
-      };
-    }
+  const parsedMemberId = Number(memberId);
+  const parsedSessionIds = ids.map((id) => Number(id));
+  if (
+    !isValidPgInt4(parsedMemberId) ||
+    parsedSessionIds.some((id) => !isValidPgInt4(id))
+  ) {
+    return { success: false, error: "Failed to create booking" };
   }
 
-  if (ids.length === 0) return { success: true };
   try {
-    await Promise.all(
-      ids.map((id) =>
-        prisma.booking.create({
+    const result = await prisma.$transaction(async (tx) => {
+      const onCooldown = await acquireMemberActionCooldown(
+        tx,
+        ADVISORY_LOCK_KEYS.bookings,
+        parsedMemberId,
+        async () => {
+          const lastBooking = await tx.booking.findFirst({
+            where: { memberId: parsedMemberId },
+            orderBy: { createdAt: "desc" },
+            select: { createdAt: true },
+          });
+          return lastBooking?.createdAt ?? null;
+        },
+      );
+
+      if (onCooldown) {
+        return {
+          success: false,
+          error: "You must wait 30 seconds between booking sessions",
+        };
+      }
+
+      const hasDuplicateInput =
+        new Set(parsedSessionIds).size !== parsedSessionIds.length;
+      const existingBooking = hasDuplicateInput
+        ? null
+        : await tx.booking.findFirst({
+            where: {
+              memberId: parsedMemberId,
+              classSessionId: { in: parsedSessionIds },
+            },
+            select: { id: true },
+          });
+
+      if (hasDuplicateInput || existingBooking) {
+        return {
+          success: false,
+          error: "You are already registered for one or more of these sessions",
+        };
+      }
+
+      for (const classSessionId of parsedSessionIds) {
+        await tx.booking.create({
           data: {
-            memberId: Number(memberId),
-            classSessionId: Number(id),
+            memberId: parsedMemberId,
+            classSessionId,
           },
-        }),
-      ),
-    );
+        });
+      }
+
+      return { success: true };
+    });
+
+    if (!result.success) {
+      return result;
+    }
+
     revalidatePath("/member", "page");
     return { success: true };
   } catch (error: unknown) {
-    if (
-      error instanceof Error &&
-      error.message.toLowerCase().includes("unique constraint")
-    ) {
+    if (isUniqueConstraintError(error)) {
       return {
         success: false,
         error: "You are already registered for one or more of these sessions",
