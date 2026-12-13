@@ -31,12 +31,21 @@ export default async function Admin() {
         //Joins with room and trainer tables
         room: true,
         trainer: true,
+        _count: {
+          select: {
+            bookings: true,
+          },
+        },
       },
+      orderBy: [{ dateTime: "asc" }, { id: "asc" }],
     }),
     prisma.trainer.findMany({
       select: {
         id: true,
         name: true,
+      },
+      orderBy: {
+        name: "asc",
       },
     }),
     getRooms(),
@@ -65,7 +74,7 @@ export default async function Admin() {
       <div className="flex flex-wrap items-start justify-center font-sans gap-8 py-6 px-4">
         <SessionGuard />
         <div className="flex flex-col gap-8 justify-center items-center">
-          <RoomBooking sessions={sessions} />
+          <RoomBooking sessions={sessions} rooms={rooms} trainers={trainers} />
         </div>
         <ClassManagement trainers={trainers} rooms={rooms} />
       </div>

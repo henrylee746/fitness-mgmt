@@ -1,4 +1,5 @@
 "use client";
+import { useMemo } from "react";
 import {
   Card,
   CardContent,
@@ -7,15 +8,28 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { IconDoor } from "@tabler/icons-react";
-import { sessionColumns } from "./columns";
-import { ClassSessionWithRoomAndTrainer } from "@/lib/types";
+import { createSessionColumns } from "./columns";
+import {
+  ClassSessionWithRoomAndTrainer,
+  Room,
+  TrainerSlim,
+} from "@/lib/types";
 import { DataTable } from "./data-table";
 
 export const RoomBooking = ({
   sessions,
+  rooms,
+  trainers,
 }: {
   sessions: ClassSessionWithRoomAndTrainer[];
+  rooms: Room[];
+  trainers: TrainerSlim[];
 }) => {
+  const columns = useMemo(
+    () => createSessionColumns(rooms, trainers),
+    [rooms, trainers],
+  );
+
   return (
     <Card className="w-full xl:max-w-xl sm:max-w-lg max-w-xs">
       <CardHeader>
@@ -33,7 +47,7 @@ export const RoomBooking = ({
         </CardDescription>
       </CardHeader>
       <CardContent>
-        <DataTable columns={sessionColumns} data={sessions} />
+        <DataTable columns={columns} data={sessions} />
       </CardContent>
     </Card>
   );

@@ -65,6 +65,15 @@ export type Room = {
 export type ClassSessionWithRoomAndTrainer = ClassSession & {
   room: Room;
   trainer: Trainer;
+  _count?: {
+    bookings: number;
+  };
+};
+
+export type AdminClassSession = ClassSessionWithRoomAndTrainer & {
+  _count: {
+    bookings: number;
+  };
 };
 
 export type ClassSession = {
