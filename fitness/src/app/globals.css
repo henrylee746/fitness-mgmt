@@ -1,4 +1,3 @@
-@import url("https://fonts.googleapis.com/css2?family=Barlow+Condensed:ital,wght@0,700;0,800;0,900;1,800&display=swap");
 @import "tailwindcss";
 @import "tw-animate-css";
 @custom-variant dark (&:is(.dark *));
@@ -36,12 +35,12 @@
   --sidebar-border: oklch(0.86 0 0);
   --sidebar-ring: oklch(0.46 0 0);
 
-  --font-sans: Roboto, sans-serif;
+  --font-sans:
+    var(--font-geist-sans), ui-sans-serif, system-ui, -apple-system, sans-serif;
   --font-serif: Merriweather, serif;
-  --font-display: "Barlow Condensed", sans-serif;
   --font-mono:
-    "Geist Mono", "Geist Mono Fallback", ui-monospace, SFMono-Regular, Menlo,
-    Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+    var(--font-geist-mono), ui-monospace, SFMono-Regular, Menlo, Monaco,
+    Consolas, "Liberation Mono", "Courier New", monospace;
 
   --radius: 1rem;
 
@@ -58,6 +57,23 @@
   --shadow-xl:
     0px 1px 3px 0px oklch(0 0 0 / 0.12), 0px 8px 10px -1px oklch(0 0 0 / 0.10);
   --shadow-2xl: 0px 1px 3px 0px oklch(0 0 0 / 0.15);
+
+  --dash-sidebar: #f4f4f5;
+  --dash-bg: #fafafa;
+  --dash-card: #ffffff;
+  --dash-raised: #f4f4f5;
+  --dash-hairline: rgba(23, 23, 23, 0.08);
+  --dash-hairline-strong: rgba(23, 23, 23, 0.15);
+  --dash-text-primary: #171717;
+  --dash-text-secondary: #525252;
+  --dash-text-muted: #737373;
+  --dash-accent: #ea580c;
+  --dash-accent-ink: #c2410c;
+  --dash-accent-soft: rgba(234, 88, 12, 0.08);
+  --dash-positive: #16a34a;
+  --dash-negative: #dc2626;
+  --dash-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.05);
+  --dash-ease: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .dark {
@@ -106,6 +122,22 @@
   --shadow-xl:
     0px 1px 3px 0px oklch(0 0 0 / 0.01), 0px 8px 10px -1px oklch(0 0 0 / 0.01);
   --shadow-2xl: 0px 1px 3px 0px oklch(0 0 0 / 0.03);
+
+  --dash-sidebar: #0f0f10;
+  --dash-bg: #141415;
+  --dash-card: #19191b;
+  --dash-raised: #232325;
+  --dash-hairline: rgba(237, 237, 237, 0.08);
+  --dash-hairline-strong: rgba(237, 237, 237, 0.16);
+  --dash-text-primary: #ededed;
+  --dash-text-secondary: #a1a1a6;
+  --dash-text-muted: #85858b;
+  --dash-accent: #f97316;
+  --dash-accent-ink: #f97316;
+  --dash-accent-soft: rgba(249, 115, 22, 0.12);
+  --dash-positive: #4cc38a;
+  --dash-negative: #e5484d;
+  --dash-shadow-sm: none;
 }
 
 @theme inline {
@@ -144,6 +176,7 @@
   --font-sans: var(--font-sans);
   --font-mono: var(--font-mono);
   --font-serif: var(--font-serif);
+  --font-display: var(--font-display);
 
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
@@ -167,6 +200,11 @@
   body {
     @apply bg-background text-foreground;
   }
+}
+
+.dashboard-shell {
+  background-color: var(--dash-bg);
+  color: var(--dash-text-primary);
 }
 
 /* Hide the password reveal button in Edge and IE */
