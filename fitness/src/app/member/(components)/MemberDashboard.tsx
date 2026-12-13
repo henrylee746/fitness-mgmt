@@ -8,8 +8,8 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { MemberWithBookingsAndMetrics } from "@/lib/types";
-import { Booking } from "@/lib/types";
+import { MemberWithBookingsAndMetrics, Booking } from "@/lib/types";
+import { CancelBookingButton } from "./CancelBookingButton";
 
 export const MemberDashboard = async ({
   member,
@@ -28,36 +28,15 @@ export const MemberDashboard = async ({
     member?.metrics && member?.metrics.length > 0
       ? member?.metrics[member.metrics.length - 1]?.weightGoal
       : null;
-  const pastClasses = member
-    ? member?.bookings.filter(
-        (booking: Booking) => booking.classSession.dateTime < new Date(),
-      ).length > 0
-      ? member?.bookings.map((booking: Booking) => (
-          <div key={booking.classSessionId}>
-            {booking.classSession.dateTime < new Date() ? (
-              <li className="list-disc text-muted-foreground text-sm">
-                {booking.classSession.name}
-              </li>
-            ) : null}
-          </div>
-        ))
-      : "N/A"
-    : null;
-  const upcomingClasses = member
-    ? member?.bookings.filter(
-        (booking: Booking) => booking.classSession.dateTime > new Date(),
-      ).length > 0
-      ? member?.bookings.map((booking: Booking) => (
-          <div key={booking.classSessionId}>
-            {booking.classSession.dateTime > new Date() ? (
-              <li className="list-disc text-primary font-semibold">
-                {booking.classSession.name}
-              </li>
-            ) : null}
-          </div>
-        ))
-      : "N/A"
-    : null;
+  const now = new Date();
+  const pastBookings =
+    member?.bookings.filter(
+      (booking: Booking) => booking.classSession.dateTime < now,
+    ) ?? [];
+  const upcomingBookings =
+    member?.bookings.filter(
+      (booking: Booking) => booking.classSession.dateTime >= now,
+    ) ?? [];
 
   return (
     <Card className="w-full xl:max-w-2xl lg:max-w-lg md:max-w-md sm:max-w-sm max-w-xs">
@@ -112,20 +91,48 @@ export const MemberDashboard = async ({
             <p className="text-xs text-muted-foreground tracking-wider uppercase">
               Past Classes
             </p>
-            {pastClasses === "N/A" || pastClasses === null ? (
-              <p className="text-sm font-mono">{pastClasses}</p>
+            {member === null ? (
+              <p className="text-sm font-mono">{null}</p>
+            ) : pastBookings.length === 0 ? (
+              <p className="text-sm font-mono">N/A</p>
             ) : (
-              <ul className="list-disc pl-3">{pastClasses}</ul>
+              <ul className="list-disc pl-5 space-y-1">
+                {pastBookings.map((booking: Booking) => (
+                  <li
+                    key={booking.classSessionId}
+                    className="text-muted-foreground text-sm"
+                  >
+                    {booking.classSession.name}
+                  </li>
+                ))}
+              </ul>
             )}
           </div>
           <div className="flex flex-col gap-1 p-3 bg-primary/5">
             <p className="text-xs text-muted-foreground tracking-wider uppercase">
               Upcoming
             </p>
-            {upcomingClasses === "N/A" || upcomingClasses === null ? (
-              <p className="text-sm font-mono">{upcomingClasses}</p>
+            {member === null ? (
+              <p className="text-sm font-mono">{null}</p>
+            ) : upcomingBookings.length === 0 ? (
+              <p className="text-sm font-mono">N/A</p>
             ) : (
-              <ul className="list-disc pl-3">{upcomingClasses}</ul>
+              <ul className="list-disc pl-5 space-y-2">
+                {upcomingBookings.map((booking: Booking) => (
+                  <li
+                    key={booking.classSessionId}
+                    className="text-primary font-semibold"
+                  >
+                    <div className="flex items-center justify-between gap-3">
+                      <span>{booking.classSession.name}</span>
+                      <CancelBookingButton
+                        memberId={member.id}
+                        classSessionId={booking.classSessionId}
+                      />
+                    </div>
+                  </li>
+                ))}
+              </ul>
             )}
           </div>
         </div>

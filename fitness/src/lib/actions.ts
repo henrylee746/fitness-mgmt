@@ -557,3 +557,104 @@ export const registerSessions = async (
     return { success: false, error: "Failed to create booking" };
   }
 };
+
+/*
+ * @param formData - The form data containing classSessionId and optional memberId
+ * @returns The success or failure of the booking cancellation
+ */
+export async function cancelBooking(
+  formData: FormData,
+): Promise<{ success: boolean; error?: string }> {
+  let session;
+  try {
+    session = await getSession();
+  } catch {
+    return { success: false, error: "Unauthorized" };
+  }
+
+  if (!session?.user?.id) {
+    return { success: false, error: "Unauthorized" };
+  }
+
+  try {
+    const member = await prisma.member.findUnique({
+      where: { userId: session.user.id },
+      select: { id: true },
+    });
+
+    if (!member) {
+      return { success: false, error: "Member not found" };
+    }
+
+    const submittedMemberId = formData.get("memberId");
+    if (submittedMemberId !== null && submittedMemberId !== "") {
+      if (
+        typeof submittedMemberId !== "string" ||
+        Number(submittedMemberId) !== member.id
+      ) {
+        return {
+          success: false,
+          error: "Forbidden: you can only cancel your own bookings",
+        };
+      }
+    }
+
+    const rawClassSessionId = formData.get("classSessionId");
+    const classSessionId =
+      typeof rawClassSessionId === "string" && rawClassSessionId.trim() !== ""
+        ? Number(rawClassSessionId)
+        : NaN;
+
+    if (
+      !Number.isSafeInteger(classSessionId) ||
+      classSessionId <= 0 ||
+      classSessionId > 2147483647
+    ) {
+      return { success: false, error: "Invalid session" };
+    }
+
+    const booking = await prisma.booking.findUnique({
+      where: {
+        memberId_classSessionId: {
+          memberId: member.id,
+          classSessionId,
+        },
+      },
+      include: {
+        classSession: {
+          select: { dateTime: true },
+        },
+      },
+    });
+
+    if (!booking) {
+      return { success: false, error: "Booking not found" };
+    }
+
+    if (booking.classSession.dateTime < new Date()) {
+      return { success: false, error: "Cannot cancel a past session" };
+    }
+
+    await prisma.booking.delete({
+      where: {
+        memberId_classSessionId: {
+          memberId: member.id,
+          classSessionId,
+        },
+      },
+    });
+
+    revalidatePath("/member", "page");
+    return { success: true };
+  } catch (error: unknown) {
+    if (
+      typeof error === "object" &&
+      error !== null &&
+      "code" in error &&
+      error.code === "P2025"
+    ) {
+      return { success: false, error: "Booking not found" };
+    }
+    return { success: false, error: "Failed to cancel booking" };
+  }
+}
