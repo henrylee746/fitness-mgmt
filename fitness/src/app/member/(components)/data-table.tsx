@@ -16,6 +16,14 @@ import {
   TableRow,
 } from "@/components/ui/table";
 
+import {
+  dashTableCellClass,
+  dashTableContainerClass,
+  dashTableHeadClass,
+  dashTableHeadRowClass,
+  dashTableRowClass,
+} from "@/components/dashboard/DashboardPrimitives";
+
 import React, { useEffect } from "react";
 
 interface DataTableProps<TData extends { id: number }, TValue> {
@@ -34,6 +42,7 @@ export function DataTable<TData extends { id: number }, TValue>({
   const table = useReactTable({
     data,
     columns,
+    getRowId: (row) => String(row.id),
     getCoreRowModel: getCoreRowModel(),
     onRowSelectionChange: setRowSelection,
     state: {
@@ -48,26 +57,24 @@ export function DataTable<TData extends { id: number }, TValue>({
         .rows.map((row) => String(row.original.id)),
     );
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rowSelection, onSelectionChange]); // table excluded: new ref every render would loop
+  }, [rowSelection, data, onSelectionChange]);
 
   return (
-    <div className="overflow-hidden rounded-md border">
+    <div className={dashTableContainerClass}>
       <Table>
         <TableHeader>
           {table.getHeaderGroups().map((headerGroup) => (
-            <TableRow key={headerGroup.id}>
-              {headerGroup.headers.map((header) => {
-                return (
-                  <TableHead key={header.id}>
-                    {header.isPlaceholder
-                      ? null
-                      : flexRender(
-                          header.column.columnDef.header,
-                          header.getContext(),
-                        )}
-                  </TableHead>
-                );
-              })}
+            <TableRow key={headerGroup.id} className={dashTableHeadRowClass}>
+              {headerGroup.headers.map((header) => (
+                <TableHead key={header.id} className={dashTableHeadClass}>
+                  {header.isPlaceholder
+                    ? null
+                    : flexRender(
+                        header.column.columnDef.header,
+                        header.getContext(),
+                      )}
+                </TableHead>
+              ))}
             </TableRow>
           ))}
         </TableHeader>
@@ -76,19 +83,23 @@ export function DataTable<TData extends { id: number }, TValue>({
             table.getRowModel().rows.map((row) => (
               <TableRow
                 key={row.id}
-                data-state={row.getIsSelected() && "selected"}
+                data-state={row.getIsSelected() ? "selected" : undefined}
+                className={dashTableRowClass}
               >
                 {row.getVisibleCells().map((cell) => (
-                  <TableCell key={cell.id}>
+                  <TableCell key={cell.id} className={dashTableCellClass}>
                     {flexRender(cell.column.columnDef.cell, cell.getContext())}
                   </TableCell>
                 ))}
               </TableRow>
             ))
           ) : (
-            <TableRow>
-              <TableCell colSpan={columns.length} className="h-24 text-center">
-                No results.
+            <TableRow className="hover:bg-transparent">
+              <TableCell
+                colSpan={columns.length}
+                className="h-24 text-center text-[14px] text-[var(--dash-text-muted)]"
+              >
+                No available classes to register
               </TableCell>
             </TableRow>
           )}
