@@ -66,6 +66,10 @@ export function loadState(runId) {
   return JSON.parse(fs.readFileSync(file, "utf8"));
 }
 
+export function saveState(state) {
+  fs.writeFileSync(statePathFor(state.runId), JSON.stringify(state, null, 2));
+}
+
 export function buildChildEnv(extra = {}) {
   const nodeDir = path.dirname(process.execPath);
   const currentPath = process.env.PATH || "/usr/local/bin:/usr/bin:/bin";

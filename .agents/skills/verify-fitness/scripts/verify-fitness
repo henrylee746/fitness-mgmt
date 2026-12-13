@@ -10,6 +10,7 @@ import {
 } from "./lib/stack.mjs";
 import {
   connectPage,
+  applyBrowserSettings,
   gotoPath,
   clickTarget,
   fillTarget,
@@ -121,6 +122,9 @@ async function runBrowser(subcmd, args) {
   const state = loadState(runId);
   const cdp = await connectPage(state.cdpPort);
   try {
+    if (subcmd !== "goto") {
+      await applyBrowserSettings(cdp, state, { viewport: values.viewport, tz: values.tz });
+    }
     switch (subcmd) {
       case "goto":
         return { url: await gotoPath(cdp, state, { pathOrUrl: values.path || "/", viewport: values.viewport, tz: values.tz }) };

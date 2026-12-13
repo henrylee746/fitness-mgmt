@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { saveState } from "./stack.mjs";
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -200,19 +201,42 @@ const LOCATOR_HELPERS_JS = `
   }
 `;
 
-export async function gotoPath(cdp, state, { pathOrUrl, viewport, tz }) {
-  if (viewport) {
-    const [w, h] = viewport.split("x").map(Number);
+export async function applyBrowserSettings(cdp, state, { viewport, tz } = {}) {
+  const effectiveViewport = viewport !== undefined ? viewport : state.viewport;
+  const effectiveTz = tz !== undefined ? tz : state.tzOverride;
+
+  if (viewport === "reset" || viewport === "default") {
+    state.viewport = null;
+    saveState(state);
+    await cdp.send("Emulation.clearDeviceMetricsOverride").catch(() => {});
+  } else if (effectiveViewport) {
+    const [w, h] = effectiveViewport.split("x").map(Number);
+    if (!Number.isFinite(w) || !Number.isFinite(h) || w <= 0 || h <= 0) {
+      throw new Error(`Invalid --viewport "${effectiveViewport}". Expected WxH (e.g. 1440x900).`);
+    }
     await cdp.send("Emulation.setDeviceMetricsOverride", {
       width: w,
       height: h,
       deviceScaleFactor: 1,
       mobile: w <= 480,
     });
+    if (viewport !== undefined && viewport !== state.viewport) {
+      state.viewport = effectiveViewport;
+      saveState(state);
+    }
   }
-  if (tz) {
-    await cdp.send("Emulation.setTimezoneOverride", { timezoneId: tz });
+
+  if (effectiveTz) {
+    await cdp.send("Emulation.setTimezoneOverride", { timezoneId: effectiveTz });
+    if (tz !== undefined && tz !== state.tzOverride) {
+      state.tzOverride = effectiveTz;
+      saveState(state);
+    }
   }
+}
+
+export async function gotoPath(cdp, state, { pathOrUrl, viewport, tz }) {
+  await applyBrowserSettings(cdp, state, { viewport, tz });
   const url = /^https?:\/\//.test(pathOrUrl) ? pathOrUrl : `${state.baseUrl}${pathOrUrl.startsWith("/") ? "" : "/"}${pathOrUrl}`;
   await cdp.send("Page.navigate", { url });
   await waitUntilReady(cdp);
