@@ -1,144 +1,142 @@
-import { Separator } from "@/components/ui/separator";
-import { IconDashboardFilled } from "@tabler/icons-react";
+"use client";
+
+import React, { useState } from "react";
+import { MemberWithBookingsAndMetrics } from "@/lib/types";
 import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardFooter,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
-import { MemberWithBookingsAndMetrics, Booking } from "@/lib/types";
+  Panel,
+  PanelHeader,
+} from "@/components/dashboard/DashboardPrimitives";
+import { cn } from "@/lib/utils";
+import { LocalDate } from "@/components/dashboard/LocalDate";
 import { CancelBookingButton } from "./CancelBookingButton";
 
-export const MemberDashboard = async ({
+export const MemberDashboard = ({
   member,
 }: {
   member: MemberWithBookingsAndMetrics | null;
 }) => {
-  const currWeight =
-    member?.metrics && member?.metrics.length > 0
-      ? member?.metrics[member.metrics.length - 1]?.weight
-      : null;
-  const lastSubmitted =
-    member?.metrics && member?.metrics.length > 0
-      ? member?.metrics[member.metrics.length - 1]?.timestamp
-      : null;
-  const weightGoal =
-    member?.metrics && member?.metrics.length > 0
-      ? member?.metrics[member.metrics.length - 1]?.weightGoal
-      : null;
+  const [tab, setTab] = useState<"upcoming" | "past">("upcoming");
+
   const now = new Date();
-  const pastBookings =
-    member?.bookings.filter(
-      (booking: Booking) => booking.classSession.dateTime < now,
-    ) ?? [];
-  const upcomingBookings =
-    member?.bookings.filter(
-      (booking: Booking) => booking.classSession.dateTime >= now,
-    ) ?? [];
+  const bookings = member?.bookings ?? [];
+
+  const upcomingBookings = bookings
+    .filter((booking) => new Date(booking.classSession.dateTime) >= now)
+    .sort(
+      (a, b) =>
+        new Date(a.classSession.dateTime).getTime() -
+        new Date(b.classSession.dateTime).getTime(),
+    );
+
+  const pastBookings = bookings
+    .filter((booking) => new Date(booking.classSession.dateTime) < now)
+    .sort(
+      (a, b) =>
+        new Date(b.classSession.dateTime).getTime() -
+        new Date(a.classSession.dateTime).getTime(),
+    );
+
+  const activeBookings = tab === "upcoming" ? upcomingBookings : pastBookings;
 
   return (
-    <Card className="w-full xl:max-w-2xl lg:max-w-lg md:max-w-md sm:max-w-sm max-w-xs">
-      <CardHeader>
-        <CardTitle className="flex gap-2 items-center">
-          <span
-            style={{ fontFamily: "var(--font-display)" }}
-            className="font-black uppercase tracking-wide text-2xl leading-none"
+    <Panel id="schedule" className="h-full flex flex-col">
+      <PanelHeader
+        title="Booked sessions"
+        description="Your class schedule"
+        action={
+          <div
+            role="tablist"
+            aria-label="Class schedule filter"
+            className="inline-flex rounded-[8px] bg-[var(--dash-raised)] p-0.5 border border-[var(--dash-hairline)]"
           >
-            Dashboard
-          </span>
-          <IconDashboardFilled className="text-primary" />
-        </CardTitle>
-        <CardDescription className="text-xs tracking-wider uppercase">
-          Check your metrics and upcoming sessions here
-        </CardDescription>
-      </CardHeader>
-
-      <CardContent>
-        <div className="flex items-end justify-between mb-1">
-          <div>
-            <p
-              className="font-black leading-none"
-              style={{
-                fontFamily: "var(--font-display)",
-                fontSize: "clamp(2.5rem, 6vw, 3.5rem)",
-              }}
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === "upcoming"}
+              onClick={() => setTab("upcoming")}
+              className={cn(
+                "h-7 px-2.5 rounded-[6px] text-[12px] font-medium transition-colors duration-150 cursor-pointer",
+                tab === "upcoming"
+                  ? "bg-[var(--dash-card)] text-[var(--dash-text-primary)] shadow-[var(--dash-shadow-sm)]"
+                  : "text-[var(--dash-text-secondary)] hover:text-[var(--dash-text-primary)]",
+              )}
             >
-              {currWeight ?? "N/A"}{" "}
-              <span className="text-base font-sans font-normal text-muted-foreground">
-                lbs
-              </span>
-            </p>
-            <p className="text-muted-foreground text-xs mt-2 tracking-wider uppercase">
-              Last updated:{" "}
-              {lastSubmitted?.toLocaleDateString("en-CA") ?? "Never"}
-            </p>
+              Upcoming ({upcomingBookings.length})
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === "past"}
+              onClick={() => setTab("past")}
+              className={cn(
+                "h-7 px-2.5 rounded-[6px] text-[12px] font-medium transition-colors duration-150 cursor-pointer",
+                tab === "past"
+                  ? "bg-[var(--dash-card)] text-[var(--dash-text-primary)] shadow-[var(--dash-shadow-sm)]"
+                  : "text-[var(--dash-text-secondary)] hover:text-[var(--dash-text-primary)]",
+              )}
+            >
+              Past ({pastBookings.length})
+            </button>
           </div>
-          <div className="flex flex-col gap-1 p-3">
-            <p className="text-xs text-muted-foreground tracking-wider uppercase">
-              Weight Target
-            </p>
-            <p className="font-semibold">
-              {weightGoal ?? "N/A"}{" "}
-              <span className="text-xs font-normal">lbs</span>
-            </p>
-          </div>
-        </div>
-        <Separator className="my-4" />
-        <div className="flex flex-col gap-3 text-sm">
-          <div className="flex flex-col gap-1 p-3 bg-primary/5">
-            <p className="text-xs text-muted-foreground tracking-wider uppercase">
-              Past Classes
-            </p>
-            {member === null ? (
-              <p className="text-sm font-mono">{null}</p>
-            ) : pastBookings.length === 0 ? (
-              <p className="text-sm font-mono">N/A</p>
-            ) : (
-              <ul className="list-disc pl-5 space-y-1">
-                {pastBookings.map((booking: Booking) => (
-                  <li
-                    key={booking.classSessionId}
-                    className="text-muted-foreground text-sm"
-                  >
-                    {booking.classSession.name}
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
-          <div className="flex flex-col gap-1 p-3 bg-primary/5">
-            <p className="text-xs text-muted-foreground tracking-wider uppercase">
-              Upcoming
-            </p>
-            {member === null ? (
-              <p className="text-sm font-mono">{null}</p>
-            ) : upcomingBookings.length === 0 ? (
-              <p className="text-sm font-mono">N/A</p>
-            ) : (
-              <ul className="list-disc pl-5 space-y-2">
-                {upcomingBookings.map((booking: Booking) => (
-                  <li
-                    key={booking.classSessionId}
-                    className="text-primary font-semibold"
-                  >
-                    <div className="flex items-center justify-between gap-3">
-                      <span>{booking.classSession.name}</span>
-                      <CancelBookingButton
-                        memberId={member.id}
-                        classSessionId={booking.classSessionId}
-                      />
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
-        </div>
-      </CardContent>
+        }
+      />
 
-      <CardFooter className="flex-col gap-2"></CardFooter>
-    </Card>
+      {activeBookings.length > 0 ? (
+        <ul className="divide-y divide-[var(--dash-hairline)]">
+          {activeBookings.map((booking) => {
+            const roomName = booking.classSession.room?.name;
+            const trainerName = booking.classSession.trainer?.name;
+            const meta = [roomName, trainerName].filter(Boolean).join(" · ");
+
+            return (
+              <li
+                key={booking.id}
+                className="px-6 py-3.5 flex items-start justify-between gap-4"
+              >
+                <div className="min-w-0">
+                  <p className="text-[14px] font-medium text-[var(--dash-text-primary)] truncate">
+                    {booking.classSession.name}
+                  </p>
+                  <p className="text-[12px] text-[var(--dash-text-secondary)] mt-0.5 truncate">
+                    {meta || "Scheduled class"}
+                  </p>
+                </div>
+                <div className="flex flex-col items-end gap-2 shrink-0">
+                  <span className="font-mono text-[12px] tabular-nums text-[var(--dash-text-muted)] text-right whitespace-nowrap shrink-0 pt-0.5">
+                    <LocalDate
+                      value={booking.classSession.dateTime}
+                      format="dateTime"
+                    />
+                  </span>
+                  {tab === "upcoming" && member ? (
+                    <CancelBookingButton
+                      memberId={member.id}
+                      classSessionId={booking.classSessionId}
+                      sessionName={booking.classSession.name}
+                    />
+                  ) : null}
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      ) : (
+        <div className="flex-1 flex flex-col items-center justify-center px-6 py-12 text-center gap-1.5">
+          <p className="text-[14px] text-[var(--dash-text-secondary)]">
+            {tab === "upcoming"
+              ? "No upcoming classes booked"
+              : "No past classes yet"}
+          </p>
+          {tab === "upcoming" ? (
+            <a
+              href="#classes"
+              className="text-[13px] font-medium text-[var(--dash-accent-ink)] hover:underline"
+            >
+              Browse open classes
+            </a>
+          ) : null}
+        </div>
+      )}
+    </Panel>
   );
 };

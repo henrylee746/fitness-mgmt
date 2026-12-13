@@ -2,16 +2,19 @@
 
 import { useTransition } from "react";
 import { toast } from "sonner";
-import { Button } from "@/components/ui/button";
 import { Loader } from "@/components/ui/loader";
 import { cancelBooking } from "@/lib/actions";
+import { dashSecondaryBtn } from "@/components/dashboard/DashboardPrimitives";
+import { cn } from "@/lib/utils";
 
 export const CancelBookingButton = ({
   memberId,
   classSessionId,
+  sessionName,
 }: {
   memberId: number;
   classSessionId: number;
+  sessionName: string;
 }) => {
   const [isPending, startTransition] = useTransition();
 
@@ -35,15 +38,14 @@ export const CancelBookingButton = ({
   };
 
   return (
-    <Button
+    <button
       type="button"
-      variant="destructive"
-      size="sm"
       disabled={isPending}
       onClick={handleCancel}
-      className="cursor-pointer rounded-none text-xs font-bold tracking-wider uppercase"
+      aria-label={`Cancel booking for ${sessionName}`}
+      className={cn(dashSecondaryBtn, "h-7 px-2.5 text-[12px]")}
     >
       {isPending ? <Loader /> : "Cancel"}
-    </Button>
+    </button>
   );
 };
