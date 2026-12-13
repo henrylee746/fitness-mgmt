@@ -165,7 +165,6 @@ export async function getMember(
       include: {
         metrics: {
           orderBy: { timestamp: "desc" },
-          take: 30,
         },
         bookings: {
           include: {

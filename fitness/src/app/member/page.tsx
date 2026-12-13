@@ -4,6 +4,7 @@ import { getMember, getSession, getSessions } from "@/lib/actions";
 import { Suspense } from "react";
 import { ProfileManagement } from "./(components)/ProfileManagement";
 import { MemberDashboard } from "./(components)/MemberDashboard";
+import { MetricsHistory } from "./(components)/MetricsHistory";
 import { GroupClass } from "./(components)/GroupClass";
 import { WeightChart } from "./(components)/WeightChart";
 import { Button } from "@/components/ui/button";
@@ -113,6 +114,7 @@ export default async function Members() {
       sectionLinks={[
         { href: "#weight-trend", label: "Weight trajectory" },
         { href: "#schedule", label: "Booked sessions" },
+        { href: "#history", label: "Check-in history" },
         { href: "#classes", label: "Group classes" },
         { href: "#profile-metrics", label: "Profile & metrics" },
       ]}
@@ -157,12 +159,14 @@ export default async function Members() {
 
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-stretch">
         <div className="min-w-0 xl:col-span-8">
-          <WeightChart metrics={metrics} />
+          <WeightChart metrics={metrics.slice(-30)} />
         </div>
         <div className="min-w-0 xl:col-span-4">
           <MemberDashboard member={member} />
         </div>
       </div>
+
+      <MetricsHistory metrics={metrics} />
 
       <Suspense fallback={<SkeletonCard className="w-full" />}>
         <GroupClassLoader member={member} />
