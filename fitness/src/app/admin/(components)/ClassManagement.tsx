@@ -76,7 +76,7 @@ export const ClassManagement = ({
       time: "",
       roomId: "",
     },
-    mode: "onBlur",
+    mode: "onTouched",
   });
 
   const onSubmit = async (data: FormData) => {

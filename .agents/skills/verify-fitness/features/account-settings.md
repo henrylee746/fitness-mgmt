@@ -33,7 +33,6 @@ v browser fill --selector "#newEmail" --value bad
 v browser press --key Tab
 v browser wait --text "Invalid email address"
 v browser fill --selector "#newEmail" --value sam.new@verify.test
-v browser press --key Tab
 v browser click --role button --name "Update Email"
 v browser wait --text "Check your new email for a verification link"
 v db --sql "select email from \"user\" where name='Sam Member'"
@@ -63,7 +62,6 @@ v browser fill --selector "#confirmPassword" --value 'Mismatch123!'
 v browser press --key Tab
 v browser wait --text "Passwords do not match"
 v browser fill --selector "#confirmPassword" --value 'NewPass123!'
-v browser press --key Tab
 v browser click --role button --name "Update Password"
 v browser wait --text "Password updated successfully"
 v browser snapshot --path /tmp/verify-fitness-evidence/verify-1/account.aria.txt
@@ -91,7 +89,7 @@ v browser login --email sam.member@verify.test --password 'Password123!' # must 
 
 ## Gotchas
 
-- Press `Tab` before clicking a submit button after a field showed an inline error. These forms validate on blur, so the click itself removes the message, the button moves up and the click is lost. A real user hits this too.
+- Forms validate on first blur, then on every change, so `press --key Tab` is what raises an inline error. Click submit directly after correcting the field: that click must work the first time.
 - `Update Password` disables its button after one successful change until the page reloads.
 - `updateRole` lets anyone take a role listed in `ALLOWED_SIGNUP_ROLES` (the harness and the default allow `member,trainer,admin`). Only admins can change another user's role.
 - The card headings are uppercased by CSS, which `eval` probes of `innerText` see. `wait --text` ignores case.

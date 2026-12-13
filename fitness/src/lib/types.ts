@@ -20,8 +20,9 @@ export type Member = {
 
 //Used for displaying member information in the member dashboard
 export type MemberInfo = {
-  weight: number;
-  weightGoal: number;
+  // Null until the member logs a check-in.
+  weight: number | null;
+  weightGoal: number | null;
   firstName: string;
   lastName: string;
   email: string;
