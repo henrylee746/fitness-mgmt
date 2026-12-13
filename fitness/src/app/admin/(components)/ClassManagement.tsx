@@ -1,11 +1,10 @@
 "use client";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+
+import { useState } from "react";
+import { z } from "zod";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { Controller, useForm } from "react-hook-form";
+import { toast } from "sonner";
 import {
   Select,
   SelectContent,
@@ -15,33 +14,33 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-
-import { IconCirclePlusFilled } from "@tabler/icons-react";
-import { Button } from "@/components/ui/button";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Loader } from "@/components/ui/loader";
 import { ClassManagementCalendar } from "@/components/ClassManagementCalendar";
 import { createSession } from "@/lib/actions";
 import { Room, TrainerSlim } from "@/lib/types";
-import { z } from "zod";
-import { zodResolver } from "@hookform/resolvers/zod";
-import { useForm, Controller } from "react-hook-form";
-import { Loader } from "@/components/ui/loader";
-import { toast } from "sonner";
-import { useState } from "react";
+import {
+  Panel,
+  PanelBody,
+  PanelHeader,
+  dashInputClass,
+  dashPrimaryBtn,
+} from "@/components/dashboard/DashboardPrimitives";
 
 const formSchema = z.object({
   sessionName: z.string().min(1, { message: "Session name is required" }),
-  capacity: z.number().min(1, { message: "Capacity is required" }).max(20, {
-    message:
-      "Our largest room capacity is 20. Please enter a capacity of 20 or less.",
-  }),
+  capacity: z
+    .number({ message: "Capacity is required" })
+    .min(1, { message: "Capacity is required" })
+    .max(20, {
+      message:
+        "Largest room capacity is 20. Enter a capacity of 20 or less.",
+    }),
   trainer: z.string().min(1, { message: "Trainer is required" }),
   date: z.string().min(1, { message: "Date is required" }),
-  //YYYY-MM-DD format e.g. "2026-02-10"
   time: z.string().min(1, { message: "Time is required" }),
-  //8 characters is the format of the time e.g. "10:30:00"
   roomId: z.string().min(1, { message: "Room is required" }),
 });
 
@@ -92,7 +91,7 @@ export const ClassManagement = ({
         toast.error(result.error);
         return;
       }
-      toast.success("Session created successfully");
+      toast.success("Session created");
       form.reset();
       setCalendarKey((prev) => prev + 1);
     } catch {
@@ -104,182 +103,194 @@ export const ClassManagement = ({
   };
 
   return (
-    <Card className="w-full xl:max-w-xl sm:max-w-lg max-w-xs">
-      <CardHeader>
-        <CardTitle className="flex gap-2 items-center">
-          <span
-            style={{ fontFamily: "var(--font-display)" }}
-            className="font-black uppercase tracking-wide text-2xl leading-none"
-          >
-            Class Management
-          </span>
-          <IconCirclePlusFilled className="text-primary" />
-        </CardTitle>
-        {form.formState.errors.root?.serverError && (
-          <p className="text-xs text-red-500">
-            {form.formState.errors.root.serverError.message}
-          </p>
-        )}
-        <CardDescription className="text-xs tracking-wider uppercase">
-          Create new sessions here - all fields required.
-        </CardDescription>
-      </CardHeader>
-      <CardContent>
-        <div className="flex w-full items-center  gap-2">
-          <form
-            className="w-full"
-            noValidate
-            onSubmit={form.handleSubmit(onSubmit)}
-          >
-            <div className="flex flex-col gap-4 justify-stretch">
-              <div className="flex flex-col gap-1">
-                <div className="flex items-center gap-3">
-                  <span className="text-xs font-mono font-bold tracking-wider text-primary/60">
-                    01
-                  </span>
-                  <div className="h-px flex-1 bg-border/60" />
-                </div>
-                <CardDescription className="text-xs font-bold tracking-widest uppercase">
-                  Basic Details
-                </CardDescription>
-              </div>
-              <Input
-                {...form.register("sessionName")}
-                id="sessionName"
-                type="text"
-                placeholder="Session Name"
-                name="sessionName"
-                required={true}
-              />
-              {form.formState.errors.sessionName && (
-                <p className="text-xs text-red-500">
-                  {form.formState.errors.sessionName.message}
-                </p>
-              )}
-              <Input
-                {...form.register("capacity", { valueAsNumber: true })}
-                id="capacity"
-                type="number"
-                placeholder="Capacity"
-                name="capacity"
-                required={true}
-              />
-              {form.formState.errors.capacity && (
-                <p className="text-xs text-red-500">
-                  {form.formState.errors.capacity.message}
-                </p>
-              )}
+    <Panel id="create-session">
+      <PanelHeader
+        title="Schedule class"
+        description="Assign a trainer, time slot, and studio"
+      />
+      <PanelBody>
+        <form
+          className="space-y-4"
+          noValidate
+          onSubmit={form.handleSubmit(onSubmit)}
+        >
+          {form.formState.errors.root?.serverError ? (
+            <p className="text-[13px] text-[var(--dash-negative)]">
+              {form.formState.errors.root.serverError.message}
+            </p>
+          ) : null}
 
+          <div className="space-y-1.5">
+            <Label
+              htmlFor="sessionName"
+              className="text-[13px] font-normal text-[var(--dash-text-secondary)]"
+            >
+              Session name
+            </Label>
+            <Input
+              {...form.register("sessionName")}
+              id="sessionName"
+              type="text"
+              placeholder="Strength conditioning"
+              name="sessionName"
+              required
+              className={dashInputClass}
+            />
+            {form.formState.errors.sessionName ? (
+              <p className="text-[12px] text-[var(--dash-negative)]">
+                {form.formState.errors.sessionName.message}
+              </p>
+            ) : null}
+          </div>
+
+          <div className="space-y-1.5">
+            <Label
+              htmlFor="capacity"
+              className="text-[13px] font-normal text-[var(--dash-text-secondary)]"
+            >
+              Capacity
+            </Label>
+            <Input
+              {...form.register("capacity", { valueAsNumber: true })}
+              id="capacity"
+              type="number"
+              inputMode="numeric"
+              placeholder="15"
+              name="capacity"
+              required
+              className={`${dashInputClass} font-mono tabular-nums`}
+            />
+            {form.formState.errors.capacity ? (
+              <p className="text-[12px] text-[var(--dash-negative)]">
+                {form.formState.errors.capacity.message}
+              </p>
+            ) : null}
+          </div>
+
+          <div className="space-y-1.5">
+            <Label
+              htmlFor="trainer-select"
+              className="text-[13px] font-normal text-[var(--dash-text-secondary)]"
+            >
+              Trainer
+            </Label>
+            <Controller
+              control={form.control}
+              name="trainer"
+              render={({ field }) => (
+                <Select
+                  onValueChange={field.onChange}
+                  value={field.value}
+                  name="trainer"
+                >
+                  <SelectTrigger
+                    id="trainer-select"
+                    className="w-full h-9 rounded-[8px] border-[var(--dash-hairline-strong)] bg-[var(--dash-bg)] text-[14px] text-[var(--dash-text-primary)] shadow-none"
+                  >
+                    <SelectValue placeholder="Select a trainer" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectGroup>
+                      <SelectLabel>Trainers</SelectLabel>
+                      {trainers.map((trainer) => (
+                        <SelectItem
+                          key={trainer.id}
+                          value={String(trainer.id)}
+                        >
+                          {trainer.name}
+                        </SelectItem>
+                      ))}
+                    </SelectGroup>
+                  </SelectContent>
+                </Select>
+              )}
+            />
+            {form.formState.errors.trainer ? (
+              <p className="text-[12px] text-[var(--dash-negative)]">
+                {form.formState.errors.trainer.message}
+              </p>
+            ) : null}
+          </div>
+
+          <ClassManagementCalendar
+            key={calendarKey}
+            onDateChange={(date) =>
+              form.setValue("date", date, { shouldValidate: true })
+            }
+            onTimeChange={(time) =>
+              form.setValue("time", time, { shouldValidate: true })
+            }
+          />
+          {form.formState.errors.date ? (
+            <p className="text-[12px] text-[var(--dash-negative)]">
+              {form.formState.errors.date.message}
+            </p>
+          ) : null}
+          {form.formState.errors.time ? (
+            <p className="text-[12px] text-[var(--dash-negative)]">
+              {form.formState.errors.time.message}
+            </p>
+          ) : null}
+
+          <div className="space-y-2 pt-1">
+            <p className="text-[13px] text-[var(--dash-text-secondary)]">
+              Studio room
+            </p>
+            {rooms.length > 0 ? (
               <Controller
                 control={form.control}
-                name="trainer"
+                name="roomId"
                 render={({ field }) => (
-                  <Select
+                  <RadioGroup
                     onValueChange={field.onChange}
                     value={field.value}
-                    name="trainer"
+                    name="roomId"
+                    required
+                    className="space-y-2"
                   >
-                    <SelectTrigger className="w-[180px]">
-                      <SelectValue placeholder="Select a trainer" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectGroup>
-                        <SelectLabel>Trainers</SelectLabel>
-                        {trainers.map((trainer: TrainerSlim) => (
-                          <SelectItem
-                            key={trainer.id}
-                            value={String(trainer.id)}
-                          >
-                            {trainer.name}
-                          </SelectItem>
-                        ))}
-                      </SelectGroup>
-                    </SelectContent>
-                  </Select>
+                    {rooms.map((room) => {
+                      const inputId = `create-room-${room.id}`;
+                      return (
+                        <label
+                          key={room.id}
+                          htmlFor={inputId}
+                          className="rounded-[8px] border border-[var(--dash-hairline)] bg-[var(--dash-bg)] px-3 py-2.5 flex items-center justify-between gap-3 cursor-pointer hover:border-[var(--dash-hairline-strong)] transition-colors duration-150"
+                        >
+                          <span className="flex items-center gap-3 min-w-0">
+                            <RadioGroupItem
+                              value={room.id.toString()}
+                              id={inputId}
+                            />
+                            <span className="text-[14px] text-[var(--dash-text-primary)] truncate">
+                              {room.name}
+                            </span>
+                          </span>
+                          <span className="font-mono text-[12px] tabular-nums text-[var(--dash-text-muted)] shrink-0">
+                            Cap {room.capacity}
+                          </span>
+                        </label>
+                      );
+                    })}
+                  </RadioGroup>
                 )}
               />
-              {form.formState.errors.trainer && (
-                <p className="text-xs text-red-500">
-                  {form.formState.errors.trainer.message}
-                </p>
-              )}
-            </div>
-            <div className="flex flex-col gap-4 mt-6">
-              <ClassManagementCalendar
-                key={calendarKey}
-                onDateChange={(date) =>
-                  form.setValue("date", date, { shouldValidate: true })
-                }
-                onTimeChange={(time) =>
-                  form.setValue("time", time, { shouldValidate: true })
-                }
-              />
-              {form.formState.errors.date && (
-                <p className="text-xs text-red-500">
-                  {form.formState.errors.date.message}
-                </p>
-              )}
-              {form.formState.errors.time && (
-                <p className="text-xs text-red-500">
-                  {form.formState.errors.time.message}
-                </p>
-              )}
-              <div className="flex flex-col gap-1">
-                <div className="flex items-center gap-3">
-                  <span className="text-xs font-mono font-bold tracking-wider text-primary/60">
-                    02
-                  </span>
-                  <div className="h-px flex-1 bg-border/60" />
-                </div>
-                <CardDescription className="text-xs font-bold tracking-widest uppercase">
-                  Room
-                </CardDescription>
-              </div>
-              {rooms.length > 0 && (
-                <Controller
-                  control={form.control}
-                  name="roomId"
-                  render={({ field }) => (
-                    <RadioGroup
-                      onValueChange={field.onChange}
-                      value={field.value}
-                      name="roomId"
-                      defaultValue={rooms[0].id.toString()}
-                      required={true}
-                    >
-                      {rooms.map((room: Room) => (
-                        <div className="flex items-center gap-3" key={room.id}>
-                          <RadioGroupItem
-                            value={room.id.toString()}
-                            id={room.id.toString()}
-                          />
-                          <Label htmlFor={room.id.toString()}>
-                            {room.name} (Capacity: {room.capacity})
-                          </Label>
-                        </div>
-                      ))}
-                    </RadioGroup>
-                  )}
-                />
-              )}
-              {form.formState.errors.roomId && (
-                <p className="text-xs text-red-500">
-                  {form.formState.errors.roomId.message}
-                </p>
-              )}
-              <Button
-                type="submit"
-                variant="secondary"
-                disabled={form.formState.isSubmitting}
-                className="rounded-none font-bold tracking-widest uppercase cursor-pointer"
-              >
-                Create
-                {form.formState.isSubmitting ? <Loader /> : null}
-              </Button>
-            </div>
-          </form>
-        </div>
-      </CardContent>
-    </Card>
+            ) : null}
+            {form.formState.errors.roomId ? (
+              <p className="text-[12px] text-[var(--dash-negative)]">
+                {form.formState.errors.roomId.message}
+              </p>
+            ) : null}
+          </div>
+
+          <button
+            type="submit"
+            disabled={form.formState.isSubmitting}
+            className={`${dashPrimaryBtn} w-full mt-2`}
+          >
+            {form.formState.isSubmitting ? <Loader /> : "Create session"}
+          </button>
+        </form>
+      </PanelBody>
+    </Panel>
   );
 };
