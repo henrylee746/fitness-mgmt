@@ -327,12 +327,7 @@ export const SignupForm: React.FC = () => {
                 <button
                   type="submit"
                   disabled={form.formState.isSubmitting}
-                  className="cursor-pointer inline-flex gap-4 items-center justify-center
-                 whitespace-nowrap rounded-none text-sm font-bold tracking-widest uppercase
-                 ring-offset-background transition-colors focus-visible:outline-none
-                 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2
-                 disabled:pointer-events-none disabled:opacity-50 bg-primary text-primary-foreground
-                 hover:bg-primary/90 h-10 px-4 py-2 w-full"
+                  className="cursor-pointer inline-flex gap-4 items-center justify-center whitespace-nowrap rounded-none text-sm font-bold tracking-widest uppercase ring-offset-background transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 bg-primary text-primary-foreground hover:bg-primary/90 h-10 px-4 py-2 w-full"
                 >
                   Create Account
                   {form.formState.isSubmitting ? <Loader /> : null}

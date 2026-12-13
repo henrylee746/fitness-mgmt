@@ -2,10 +2,9 @@
 
 import { ColumnDef } from "@tanstack/react-table";
 import { Checkbox } from "@/components/ui/checkbox";
-
-/*For the Dashboard cardboard, no column definition needed 
-as it only uses a Separator*/
 import { ClassSessionWithRoomAndTrainer } from "@/lib/types";
+import { CapacityCell } from "@/components/dashboard/DashboardPrimitives";
+import { LocalDate } from "@/components/dashboard/LocalDate";
 
 export const sessionColumns: ColumnDef<ClassSessionWithRoomAndTrainer>[] = [
   {
@@ -35,35 +34,47 @@ export const sessionColumns: ColumnDef<ClassSessionWithRoomAndTrainer>[] = [
   {
     accessorKey: "name",
     header: "Session",
-  },
-  {
-    accessorKey: "capacity",
-    header: "Space",
+    cell: ({ row }) => (
+      <span className="font-medium text-[var(--dash-text-primary)]">
+        {row.getValue<string>("name")}
+      </span>
+    ),
   },
   {
     accessorKey: "trainer.name",
     header: "Trainer",
+    cell: ({ row }) => (
+      <span className="text-[var(--dash-text-secondary)]">
+        {row.original.trainer.name}
+      </span>
+    ),
   },
   {
     accessorKey: "room.name",
     header: "Room",
+    cell: ({ row }) => (
+      <span className="text-[var(--dash-text-secondary)]">
+        {row.original.room.name}
+      </span>
+    ),
+  },
+  {
+    accessorKey: "capacity",
+    header: "Seats",
+    cell: ({ row }) => (
+      <CapacityCell
+        booked={row.original._count?.bookings}
+        capacity={row.original.capacity}
+      />
+    ),
   },
   {
     accessorKey: "dateTime",
-    header: "Date",
-    cell: ({ row }) => {
-      const value = row.getValue<Date>("dateTime");
-
-      const date = new Date(value);
-      const formatted =
-        date.toLocaleDateString("en-CA") +
-        " " +
-        date.toLocaleTimeString("en-CA", {
-          hour: "2-digit",
-          minute: "2-digit",
-        });
-
-      return formatted;
-    },
+    header: "Date & time",
+    cell: ({ row }) => (
+      <span className="font-mono text-[12px] tabular-nums text-[var(--dash-text-secondary)]">
+        <LocalDate value={row.getValue<Date>("dateTime")} format="dateTime" />
+      </span>
+    ),
   },
 ];
