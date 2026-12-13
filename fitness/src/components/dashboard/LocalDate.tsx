@@ -4,7 +4,7 @@ import {
   formatSessionDateTime,
   formatShortDate,
 } from "@/components/dashboard/format";
-import { useHydrated } from "@/components/dashboard/use-hydrated";
+import { useHydrated } from "@/lib/use-hydrated";
 
 const FORMATS = {
   dateTime: formatSessionDateTime,

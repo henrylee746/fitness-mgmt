@@ -4,7 +4,7 @@ import React, { useState } from "react";
 import { HealthMetric } from "@/lib/types";
 import { Panel, PanelBody, PanelHeader } from "@/components/dashboard/DashboardPrimitives";
 import { formatShortDate, formatWeight } from "@/components/dashboard/format";
-import { useHydrated } from "@/components/dashboard/use-hydrated";
+import { useHydrated } from "@/lib/use-hydrated";
 
 interface Point {
   x: number;
