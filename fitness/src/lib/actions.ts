@@ -86,16 +86,30 @@ export async function getMember(
       include: {
         metrics: {
           orderBy: { timestamp: "desc" },
-          take: 1,
+          take: 30,
         },
         bookings: {
           include: {
-            classSession: true,
+            classSession: {
+              include: {
+                room: true,
+                trainer: true,
+              },
+            },
+          },
+          orderBy: {
+            classSession: {
+              dateTime: "asc",
+            },
           },
         },
       },
     });
-    return member;
+    if (!member) return null;
+    return {
+      ...member,
+      metrics: [...member.metrics].reverse(),
+    };
   } catch {
     throw new Error("Failed to get member");
   }
@@ -113,9 +127,15 @@ export async function getSessions(): Promise<ClassSessionWithRoomAndTrainer[]> {
           gte: new Date(),
         },
       },
+      orderBy: {
+        dateTime: "asc",
+      },
       include: {
         room: true,
         trainer: true,
+        _count: {
+          select: { bookings: true },
+        },
       },
     });
     return sessions;
