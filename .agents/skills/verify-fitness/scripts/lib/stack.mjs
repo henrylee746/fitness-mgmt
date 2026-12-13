@@ -514,6 +514,9 @@ export async function launchStack(opts) {
 
   const baseUrl = `http://127.0.0.1:${port}`;
   const childEnv = buildChildEnv({
+    // Production (Vercel) runs in UTC. Matching it exposes time zone bugs that a
+    // server sharing the browser's zone hides.
+    TZ: "UTC",
     DATABASE_URL: databaseUrl,
     BETTER_AUTH_SECRET: "verify-fitness-local-secret-at-least-32-chars",
     BETTER_AUTH_URL: baseUrl,
