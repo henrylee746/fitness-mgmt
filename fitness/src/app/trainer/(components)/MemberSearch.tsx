@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Search } from "lucide-react";
 import { toast } from "sonner";
 import { Input } from "@/components/ui/input";
@@ -15,13 +15,40 @@ import {
 } from "@/components/dashboard/DashboardPrimitives";
 import { formatWeight } from "@/components/dashboard/format";
 
+const getSearchErrorMessage = (data: unknown, status: number): string => {
+  if (
+    typeof data === "object" &&
+    data !== null &&
+    "error" in data &&
+    typeof data.error === "string" &&
+    data.error
+  ) {
+    return data.error;
+  }
+  return `Request failed (${status})`;
+};
+
 export const MemberSearch = () => {
   const [results, setResults] = useState<MemberInfo[]>([]);
   const [query, setQuery] = useState("");
   const [notFound, setNotFound] = useState("");
+  const [errorMessage, setErrorMessage] = useState("");
   const [loading, setLoading] = useState(false);
   const [cooldown, setCooldown] = useState(false);
   const cooldownTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (cooldownTimer.current) clearTimeout(cooldownTimer.current);
+    };
+  }, []);
+
+  const failSearch = (message: string) => {
+    setResults([]);
+    setNotFound("");
+    setErrorMessage(message);
+    toast.error(`Failed to search members: ${message}`);
+  };
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -35,19 +62,26 @@ export const MemberSearch = () => {
         },
       });
 
-      const data = await res.json();
+      const data: unknown = await res.json().catch(() => null);
 
+      if (!res.ok || !Array.isArray(data)) {
+        const message = !res.ok
+          ? getSearchErrorMessage(data, res.status)
+          : "Unexpected response format";
+        failSearch(message);
+        return;
+      }
+
+      setErrorMessage("");
       if (data.length === 0) {
         setResults([]);
         setNotFound("No matching members found");
       } else {
-        setResults(data);
+        setResults(data as MemberInfo[]);
         setNotFound("");
       }
     } catch (error) {
-      toast.error(
-        `Failed to search members: ${error instanceof Error ? error.message : "Unknown error"}`,
-      );
+      failSearch(error instanceof Error ? error.message : "Unknown error");
     } finally {
       setLoading(false);
       setCooldown(true);
@@ -89,7 +123,14 @@ export const MemberSearch = () => {
           </button>
         </form>
 
-        {results.length > 0 ? (
+        {errorMessage ? (
+          <p
+            role="alert"
+            className="text-[13px] text-[var(--dash-negative)] py-2"
+          >
+            {errorMessage}
+          </p>
+        ) : results.length > 0 ? (
           <ul className="space-y-3">
             {results.map((member) => {
               const delta = member.weightGoal - member.weight;
