@@ -75,3 +75,21 @@ export type ClassSession = {
   roomId: number;
   trainerId: number;
 };
+
+export type TrainerSessionAttendee = {
+  id: number;
+  firstName: string;
+  lastName: string;
+  email: string;
+};
+
+export type TrainerScheduleSession = ClassSession & {
+  room: Room;
+  bookings: {
+    id: number;
+    memberId: number;
+    classSessionId: number;
+    createdAt: Date;
+    member: TrainerSessionAttendee;
+  }[];
+};

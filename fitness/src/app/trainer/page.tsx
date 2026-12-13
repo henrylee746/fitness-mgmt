@@ -2,11 +2,60 @@ export const dynamic = "force-dynamic";
 
 import { GroupClass } from "./(components)/GroupClass";
 import { MemberSearch } from "./(components)/MemberSearch";
+import { TrainerSchedule } from "./(components)/TrainerSchedule";
 import { SessionGuard } from "@/components/SessionGuard";
 import { getActiveMemberRole, getSession } from "@/lib/actions";
+import prisma from "@/lib/prisma";
+import { TrainerScheduleSession } from "@/lib/types";
 import { forbidden, unauthorized } from "next/navigation";
 import { Suspense } from "react";
 import { SkeletonCard } from "@/components/SkeletonCard";
+
+async function TrainerScheduleLoader({
+  userId,
+  userEmail,
+}: {
+  userId: string;
+  userEmail: string;
+}) {
+  const member = await prisma.member.findUnique({
+    where: { userId },
+    select: { email: true },
+  });
+  const trainerEmail = member?.email ?? userEmail;
+
+  const trainer = trainerEmail
+    ? await prisma.trainer.findUnique({
+        where: { email: trainerEmail },
+        select: { id: true },
+      })
+    : null;
+
+  const sessions: TrainerScheduleSession[] = trainer
+    ? await prisma.classSession.findMany({
+        where: { trainerId: trainer.id, dateTime: { gte: new Date() } },
+        include: {
+          room: true,
+          bookings: {
+            include: {
+              member: {
+                select: {
+                  id: true,
+                  firstName: true,
+                  lastName: true,
+                  email: true,
+                },
+              },
+            },
+            orderBy: { createdAt: "asc" },
+          },
+        },
+        orderBy: { dateTime: "asc" },
+      })
+    : [];
+
+  return <TrainerSchedule sessions={sessions} />;
+}
 
 export default async function Trainer() {
   const [session, role] = await Promise.all([
@@ -41,6 +90,16 @@ export default async function Trainer() {
       </div>
       <div className="flex flex-wrap items-start justify-center font-sans gap-8 py-6 px-4">
         <SessionGuard />
+        <Suspense
+          fallback={
+            <SkeletonCard className="w-full xl:max-w-xl md:max-w-lg max-w-xs" />
+          }
+        >
+          <TrainerScheduleLoader
+            userId={session.user.id}
+            userEmail={session.user.email}
+          />
+        </Suspense>
         <Suspense
           fallback={
             <SkeletonCard className="w-full xl:max-w-xl md:max-w-lg max-w-xs" />
