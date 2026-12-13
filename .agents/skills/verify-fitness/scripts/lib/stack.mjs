@@ -538,6 +538,16 @@ export async function launchStack(opts) {
 
     const chromeBin = findChromeBinary();
     const chromeEnv = opts.tz ? buildChildEnv({ TZ: opts.tz }) : buildChildEnv();
+    // Chrome's "password found in a data breach" bubble fires on the seeded password and
+    // silently swallows all later CDP input, so turn password management off in the profile.
+    fs.mkdirSync(path.join(chromeProfile, "Default"), { recursive: true });
+    fs.writeFileSync(
+      path.join(chromeProfile, "Default", "Preferences"),
+      JSON.stringify({
+        credentials_enable_service: false,
+        profile: { password_manager_enabled: false, password_manager_leak_detection: false },
+      }),
+    );
     pids.chrome = spawnDetachedLogged(
       chromeBin,
       [
