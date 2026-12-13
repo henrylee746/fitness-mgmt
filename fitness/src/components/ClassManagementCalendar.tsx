@@ -4,6 +4,7 @@ import * as React from "react";
 import { ChevronDownIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Calendar } from "@/components/ui/calendar";
+import { formatLocalDate } from "@/lib/utils";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -47,10 +48,10 @@ export const ClassManagementCalendar = ({ onDateChange, onTimeChange }: ClassMan
                 mode="single"
                 selected={date}
                 captionLayout="dropdown"
-                onSelect={(value: Date) => {
+                onSelect={(value: Date | undefined) => {
                   setDate(value);
                   setOpen(false);
-                  onDateChange(value?.toISOString().split("T")[0] || "");
+                  onDateChange(value ? formatLocalDate(value) : "");
                 }}
                 required={true}
               />

@@ -246,9 +246,16 @@ export async function createSession(
 
   const date = formData.get("date") as string;
   const time = formData.get("time") as string;
+  const dateTimeIso = formData.get("dateTimeIso") as string | null;
 
-  // Combine into 1 ISO datetime if needed:
-  const datetime = new Date(`${date}T${time}`);
+  const datetime =
+    dateTimeIso && dateTimeIso.trim() !== ""
+      ? new Date(dateTimeIso)
+      : new Date(`${date}T${time}`);
+
+  if (Number.isNaN(datetime.getTime())) {
+    return { success: false, error: "Invalid session date or time" };
+  }
 
   let room;
   try {

@@ -80,6 +80,11 @@ export const ClassManagement = ({
     formData.append("time", data.time);
     formData.append("roomId", data.roomId);
 
+    const localDateTime = new Date(`${data.date}T${data.time}`);
+    if (!Number.isNaN(localDateTime.getTime())) {
+      formData.append("dateTimeIso", localDateTime.toISOString());
+    }
+
     try {
       const result = await createSession(formData);
       if (!result.success && result.error) {
