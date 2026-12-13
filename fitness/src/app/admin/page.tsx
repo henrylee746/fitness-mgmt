@@ -3,11 +3,13 @@ export const dynamic = "force-dynamic";
 import prisma from "@/lib/prisma";
 import { RoomBooking } from "./(components)/RoomBooking";
 import { ClassManagement } from "./(components)/ClassManagement";
+import { MemberManagement } from "./(components)/MemberManagement";
 import { SessionGuard } from "@/components/SessionGuard";
 import { getActiveMemberRole } from "@/lib/actions";
 import { getSession } from "@/lib/actions";
 import { forbidden, unauthorized } from "next/navigation";
 import { getRooms } from "@/lib/actions";
+import { AdminMemberSummary } from "@/lib/types";
 
 export default async function Admin() {
   const [session, role] = await Promise.all([
@@ -20,7 +22,7 @@ export default async function Admin() {
   //Redirect to forbidden.tsx if user is not an admin
   if (role !== "admin") forbidden();
 
-  const [sessions, trainers, rooms] = await Promise.all([
+  const [sessions, trainers, rooms, adminMember] = await Promise.all([
     prisma.classSession.findMany({
       where: {
         dateTime: {
@@ -40,7 +42,27 @@ export default async function Admin() {
       },
     }),
     getRooms(),
+    prisma.member.findUnique({
+      where: { userId: session.user.id },
+      select: { organizationId: true },
+    }),
   ]);
+
+  const members: AdminMemberSummary[] = adminMember
+    ? await prisma.member.findMany({
+        where: { organizationId: adminMember.organizationId },
+        select: {
+          id: true,
+          firstName: true,
+          lastName: true,
+          email: true,
+          role: true,
+          createdAt: true,
+          _count: { select: { bookings: true } },
+        },
+        orderBy: { createdAt: "desc" },
+      })
+    : [];
 
   return (
     <>
@@ -68,6 +90,7 @@ export default async function Admin() {
           <RoomBooking sessions={sessions} />
         </div>
         <ClassManagement trainers={trainers} rooms={rooms} />
+        <MemberManagement members={members} />
       </div>
     </>
   );
