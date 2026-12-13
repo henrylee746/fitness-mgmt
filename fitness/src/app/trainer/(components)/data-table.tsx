@@ -24,6 +24,8 @@ import {
   dashTableRowClass,
 } from "@/components/dashboard/DashboardPrimitives";
 
+const EMPTY_ROWS: never[] = [];
+
 interface DataTableProps<TData, TValue> {
   columns: ColumnDef<TData, TValue>[];
   data: TData[];
@@ -33,8 +35,9 @@ export function DataTable<TData, TValue>({
   columns,
   data,
 }: DataTableProps<TData, TValue>) {
+  const safeData = Array.isArray(data) ? data : (EMPTY_ROWS as TData[]);
   const table = useReactTable({
-    data,
+    data: safeData,
     columns,
     getCoreRowModel: getCoreRowModel(),
   });

@@ -1,82 +1,72 @@
 import prisma from "@/lib/prisma";
-import { getSession } from "@/lib/actions";
-import { getActiveMemberRole } from "@/lib/actions";
+import { getSession, getActiveMemberRole } from "@/lib/actions";
+
+function jsonResponse(body: unknown, status = 200) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "Content-Type": "application/json" },
+  });
+}
+
 /*Filters Sessions by Trainer*/
 export async function POST(req: Request) {
   try {
     const session = await getSession();
-    const activeMemberRole = await getActiveMemberRole();
     if (!session) {
-      return new Response(JSON.stringify({ error: "Unauthorized" }), {
-        status: 401,
-        headers: { "Content-Type": "application/json" },
-      });
+      return jsonResponse({ error: "Unauthorized" }, 401);
     }
 
+    const activeMemberRole = await getActiveMemberRole();
     if (activeMemberRole !== "trainer") {
-      return new Response(
-        JSON.stringify({
-          error: "You do not have the role of trainer to access this page.",
-        }),
-        {
-          status: 401,
-          headers: { "Content-Type": "application/json" },
-        },
+      return jsonResponse(
+        { error: "You do not have the role of trainer to access this page." },
+        403,
       );
     }
 
-    const { id } = await req.json(); // parse JSON from request body
-    if (!id) {
-      const sessions = await prisma.classSession.findMany({
-        where: {
-          dateTime: {
-            gte: new Date(),
-          },
-        },
-        orderBy: {
-          dateTime: "asc",
-        },
-        include: {
-          room: true,
-          trainer: true,
-          _count: {
-            select: { bookings: true },
-          },
-        },
-      });
-      return new Response(JSON.stringify(sessions), {
-        status: 200,
-        headers: { "Content-Type": "application/json" },
-      });
-    } else {
-      const sessions = await prisma.classSession.findMany({
-        where: {
-          trainerId: Number(id),
-          dateTime: {
-            gte: new Date(),
-          },
-        },
-        orderBy: {
-          dateTime: "asc",
-        },
-        include: {
-          room: true,
-          trainer: true,
-          _count: {
-            select: { bookings: true },
-          },
-        },
-      });
-      return new Response(JSON.stringify(sessions), {
-        status: 200,
-        headers: { "Content-Type": "application/json" },
-      });
+    const body = await req.json().catch(() => null);
+    if (!body || typeof body !== "object" || Array.isArray(body)) {
+      return jsonResponse({ error: "Invalid request body" }, 400);
     }
+
+    const { id } = body as { id?: unknown };
+    let trainerId: number | undefined;
+    if (id !== undefined && id !== null && id !== "") {
+      if (typeof id !== "string" && typeof id !== "number") {
+        return jsonResponse({ error: "Invalid trainer ID" }, 400);
+      }
+      const parsedId = Number(id);
+      if (
+        !Number.isInteger(parsedId) ||
+        parsedId <= 0 ||
+        parsedId > 2147483647
+      ) {
+        return jsonResponse({ error: "Invalid trainer ID" }, 400);
+      }
+      trainerId = parsedId;
+    }
+
+    const sessions = await prisma.classSession.findMany({
+      where: {
+        ...(trainerId !== undefined ? { trainerId } : {}),
+        dateTime: {
+          gte: new Date(),
+        },
+      },
+      orderBy: {
+        dateTime: "asc",
+      },
+      include: {
+        room: true,
+        trainer: true,
+        _count: {
+          select: { bookings: true },
+        },
+      },
+    });
+    return jsonResponse(sessions, 200);
   } catch (err) {
     console.error(err);
-    return new Response(JSON.stringify({ error: "Failed to search trainer" }), {
-      status: 500,
-      headers: { "Content-Type": "application/json" },
-    });
+    return jsonResponse({ error: "Failed to search trainer" }, 500);
   }
 }

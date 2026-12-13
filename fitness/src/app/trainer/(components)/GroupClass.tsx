@@ -28,11 +28,14 @@ export const GroupClass = ({
   sessions: ClassSessionWithRoomAndTrainer[];
   trainers: TrainerSlim[];
 }) => {
-  const [filteredData, setFilteredData] = useState(sessions);
+  const [filteredData, setFilteredData] = useState(() =>
+    Array.isArray(sessions) ? sessions : [],
+  );
   const [selectedTrainer, setSelectedTrainer] = useState("");
   const [loading, setLoading] = useState(false);
 
   const handleFilter = async (value: string) => {
+    const previousTrainer = selectedTrainer;
     setSelectedTrainer(value === "All" ? "" : value);
     try {
       setLoading(true);
@@ -43,12 +46,28 @@ export const GroupClass = ({
           "Content-Type": "application/json",
         },
       });
+      const nextSessions = await res.json().catch(() => null);
       if (!res.ok) {
-        throw new Error("Failed to filter sessions");
+        const message =
+          nextSessions &&
+          typeof nextSessions === "object" &&
+          "error" in nextSessions &&
+          typeof nextSessions.error === "string" &&
+          nextSessions.error.trim().length > 0
+            ? nextSessions.error
+            : `Request failed (${res.status})`;
+        setSelectedTrainer(previousTrainer);
+        toast.error(`Failed to filter sessions: ${message}`);
+        return;
       }
-      const nextSessions = await res.json();
+      if (!Array.isArray(nextSessions)) {
+        setSelectedTrainer(previousTrainer);
+        toast.error("Failed to filter sessions: Unexpected response format");
+        return;
+      }
       setFilteredData(nextSessions);
     } catch (error) {
+      setSelectedTrainer(previousTrainer);
       toast.error(
         `Failed to filter sessions: ${error instanceof Error ? error.message : "Unknown error"}`,
       );
