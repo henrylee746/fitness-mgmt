@@ -33,9 +33,15 @@ export async function POST(req: Request) {
             gte: new Date(),
           },
         },
+        orderBy: {
+          dateTime: "asc",
+        },
         include: {
           room: true,
           trainer: true,
+          _count: {
+            select: { bookings: true },
+          },
         },
       });
       return new Response(JSON.stringify(sessions), {
@@ -50,9 +56,15 @@ export async function POST(req: Request) {
             gte: new Date(),
           },
         },
+        orderBy: {
+          dateTime: "asc",
+        },
         include: {
           room: true,
           trainer: true,
+          _count: {
+            select: { bookings: true },
+          },
         },
       });
       return new Response(JSON.stringify(sessions), {
