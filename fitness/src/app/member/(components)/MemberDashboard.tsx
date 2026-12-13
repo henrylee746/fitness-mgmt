@@ -8,6 +8,7 @@ import {
 } from "@/components/dashboard/DashboardPrimitives";
 import { cn } from "@/lib/utils";
 import { LocalDate } from "@/components/dashboard/LocalDate";
+import { CancelBookingButton } from "./CancelBookingButton";
 
 export const MemberDashboard = ({
   member,
@@ -100,12 +101,21 @@ export const MemberDashboard = ({
                     {meta || "Scheduled class"}
                   </p>
                 </div>
-                <span className="font-mono text-[12px] tabular-nums text-[var(--dash-text-muted)] text-right whitespace-nowrap shrink-0 pt-0.5">
-                  <LocalDate
-                    value={booking.classSession.dateTime}
-                    format="dateTime"
-                  />
-                </span>
+                <div className="flex flex-col items-end gap-2 shrink-0">
+                  <span className="font-mono text-[12px] tabular-nums text-[var(--dash-text-muted)] text-right whitespace-nowrap shrink-0 pt-0.5">
+                    <LocalDate
+                      value={booking.classSession.dateTime}
+                      format="dateTime"
+                    />
+                  </span>
+                  {tab === "upcoming" && member ? (
+                    <CancelBookingButton
+                      memberId={member.id}
+                      classSessionId={booking.classSessionId}
+                      sessionName={booking.classSession.name}
+                    />
+                  ) : null}
+                </div>
               </li>
             );
           })}
