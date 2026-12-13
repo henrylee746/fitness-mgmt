@@ -135,17 +135,17 @@ export const Homepage = () => {
         <div className="sm:block hidden absolute top-8 right-8 w-12 h-12 border-t-2 border-r-2 border-primary/40" />
       </div>
 
-      <div className="relative z-10 px-4 sm:px-6 lg:px-8 py-8">
-        <div className="max-w-5xl mx-auto">
-          {/* Grain texture */}
-          <div
-            className="absolute inset-0 pointer-events-none"
-            style={{
-              backgroundImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='200'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.8' numOctaves='4' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='200' height='200' filter='url(%23n)'/%3E%3C/svg%3E")`,
-              opacity: isDark ? 0.07 : 0.04,
-            }}
-          />
+      <div className="relative z-10 py-8">
+        {/* Grain texture */}
+        <div
+          className="absolute inset-0 pointer-events-none"
+          style={{
+            backgroundImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='200'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.8' numOctaves='4' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='200' height='200' filter='url(%23n)'/%3E%3C/svg%3E")`,
+            opacity: isDark ? 0.07 : 0.04,
+          }}
+        />
 
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           {/* Hero section */}
           <div className="text-center">
             {/* Badge */}
@@ -184,14 +184,14 @@ export const Homepage = () => {
                 style={{ fontFamily: "var(--font-display)" }}
               >
                 <span
-                  className="block font-black uppercase leading-none"
-                  style={{ fontSize: "clamp(3.5rem, 11vw, 8.5rem)" }}
+                  className="block font-black uppercase leading-none whitespace-nowrap"
+                  style={{ fontSize: "clamp(2.5rem, 9.5vw, 8.5rem)" }}
                 >
                   Hassle-free
                 </span>
                 <span
                   className="block font-black uppercase leading-none dark:text-primary sm:wrap-normal wrap-break-word"
-                  style={{ fontSize: "clamp(2.15rem, 11vw, 8.5rem)" }}
+                  style={{ fontSize: "clamp(2.15rem, 9.5vw, 8.5rem)" }}
                 >
                   Management
                 </span>
@@ -276,25 +276,25 @@ export const Homepage = () => {
               </div>
             </div>
           </div>
+        </div>
 
-          {/* Marquee section */}
-          <div
-            className={`transition-all duration-700 ease-out ${isVisible ? "opacity-100 translate-y-0" : "opacity-0 translate-y-8"}`}
-            style={{ transitionDelay: "500ms" }}
+        {/* Marquee section */}
+        <div
+          className={`w-full transition-all duration-700 ease-out ${isVisible ? "opacity-100 translate-y-0" : "opacity-0 translate-y-8"}`}
+          style={{ transitionDelay: "500ms" }}
+        >
+          <Marquee
+            autoFill={true}
+            gradientColor={isDark ? "#141414" : "#fcfcfc"}
           >
-            <Marquee
-              autoFill={true}
-              gradientColor={isDark ? "#141414" : "#fcfcfc"}
-            >
-              {selectedPill === "member" ? (
-                <MemberCards />
-              ) : selectedPill === "trainer" ? (
-                <TrainerCards />
-              ) : (
-                <AdminCards />
-              )}
-            </Marquee>
-          </div>
+            {selectedPill === "member" ? (
+              <MemberCards />
+            ) : selectedPill === "trainer" ? (
+              <TrainerCards />
+            ) : (
+              <AdminCards />
+            )}
+          </Marquee>
         </div>
       </div>
     </div>
