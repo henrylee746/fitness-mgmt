@@ -24,6 +24,7 @@ Optional flags:
 - `--port <n>`, `--db-port <n>`, `--cdp-port <n>`: pin ports instead of auto-allocating free loopback ports.
 - `--evidence-dir <dir>`: store proof outside `/tmp/verify-fitness-evidence/<run-id>`.
 - `--tz <IANA>`: pin headless Chrome's timezone (for example `Asia/Tokyo` or `Pacific/Auckland`).
+  The Next server always runs with `TZ=UTC`, like production. Drive any page that shows a date with a non-UTC `--tz` to catch server and browser disagreeing.
 - `--no-seed`: start with empty schema tables (for onboarding or race-condition tests).
 - `--database-url <url>`: target an existing local PostgreSQL instance instead of starting one (non-loopback URLs are rejected unless `--allow-remote-db` is passed).
 
