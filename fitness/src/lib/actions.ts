@@ -148,7 +148,7 @@ export async function updateRole(
       return { success: false, error: "Invalid role" };
     }
 
-    if (typeof userId !== "string") {
+    if (typeof userId !== "string" || userId.trim().length === 0) {
       return { success: false, error: "Invalid user" };
     }
 
@@ -160,22 +160,11 @@ export async function updateRole(
           error: "Forbidden: only admins can update another user's role",
         };
       }
-    } else {
-      const allowedRoles = (
-        process.env.ALLOWED_SIGNUP_ROLES ?? "member,trainer,admin"
-      )
-        .split(",")
-        .map((r) => r.trim())
-        .filter((r) => (VALID_ROLES as readonly string[]).includes(r));
-      const safeAllowedRoles =
-        allowedRoles.length > 0 ? allowedRoles : ["member"];
-
-      if (callerRole !== "admin" && !safeAllowedRoles.includes(role)) {
-        return {
-          success: false,
-          error: "Forbidden: you are not permitted to assign this role",
-        };
-      }
+    } else if (callerRole !== "admin" && role !== "member") {
+      return {
+        success: false,
+        error: "Forbidden: only admins can assign trainer or admin roles",
+      };
     }
 
     const member = await prisma.member.findUnique({

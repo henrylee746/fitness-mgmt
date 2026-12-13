@@ -1,13 +1,16 @@
 export const dynamic = "force-dynamic";
 import { AccountPage } from "./AccountPage";
 import { SessionGuard } from "@/components/SessionGuard";
-import { getSession } from "@/lib/actions";
+import { getActiveMemberRole, getSession } from "@/lib/actions";
 import { unauthorized } from "next/navigation";
 import { RoleSelect } from "./RoleSelect";
 import { DeleteAccount } from "./DeleteAccount";
 
 export default async function Account() {
-  const session = await getSession();
+  const [session, role] = await Promise.all([
+    getSession(),
+    getActiveMemberRole(),
+  ]);
 
   if (!session) unauthorized();
 
@@ -39,7 +42,7 @@ export default async function Account() {
       <div className="flex flex-wrap gap-8 justify-center items-center mx-4 md:mx-0">
         <AccountPage />
         <div className="flex flex-col gap-8">
-          <RoleSelect userId={session.user.id} />
+          {role === "admin" && <RoleSelect userId={session.user.id} />}
           <DeleteAccount />
         </div>
       </div>
