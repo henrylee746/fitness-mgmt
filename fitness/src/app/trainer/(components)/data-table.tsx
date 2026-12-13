@@ -68,8 +68,20 @@ export function DataTable<TData extends WithTrainer, TValue>({
           "Content-Type": "application/json",
         },
       });
-      const data = await res.json();
-      setFilteredData(data);
+      const payload = await res.json().catch(() => null);
+      if (!res.ok) {
+        const message =
+          typeof payload?.error === "string" && payload.error.trim().length > 0
+            ? payload.error
+            : `Request failed (${res.status})`;
+        toast.error(`Failed to filter sessions: ${message}`);
+        return;
+      }
+      if (!Array.isArray(payload)) {
+        toast.error("Failed to filter sessions: Unexpected response format");
+        return;
+      }
+      setFilteredData(payload);
     } catch (error) {
       toast.error(
         `Failed to filter sessions: ${error instanceof Error ? error.message : "Unknown error"}`,

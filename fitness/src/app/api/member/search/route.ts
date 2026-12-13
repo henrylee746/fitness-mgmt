@@ -5,7 +5,6 @@ import { getActiveMemberRole } from "@/lib/actions";
 export async function POST(req: Request) {
   try {
     const session = await getSession();
-    const activeMemberRole = await getActiveMemberRole();
     if (!session) {
       return new Response(JSON.stringify({ error: "Unauthorized" }), {
         status: 401,
@@ -13,13 +12,14 @@ export async function POST(req: Request) {
       });
     }
 
+    const activeMemberRole = await getActiveMemberRole();
     if (activeMemberRole !== "trainer") {
       return new Response(
         JSON.stringify({
           error: "You do not have the role of trainer to access this page.",
         }),
         {
-          status: 401,
+          status: 403,
           headers: { "Content-Type": "application/json" },
         },
       );
