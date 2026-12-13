@@ -6,6 +6,7 @@ import { updateMember, updateMetrics } from "@/lib/actions";
 import { z } from "zod";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm } from "react-hook-form";
+import Link from "next/link";
 import { toast } from "sonner";
 import { Loader } from "@/components/ui/loader";
 import {
@@ -21,18 +22,9 @@ const optionalString = z
   .transform((val) => (val.trim() === "" ? undefined : val))
   .optional();
 
-const optionalEmail = z
-  .string()
-  .transform((val) => (val.trim() === "" ? undefined : val))
-  .refine((val) => val === undefined || z.email().safeParse(val).success, {
-    message: "Invalid email address",
-  })
-  .optional();
-
 const formSchema = z.object({
   firstName: optionalString,
   lastName: optionalString,
-  email: optionalEmail,
 });
 
 type FormData = z.infer<typeof formSchema>;
@@ -72,7 +64,6 @@ export const ProfileManagement = ({
     defaultValues: {
       firstName: undefined,
       lastName: undefined,
-      email: undefined,
     },
     mode: "onBlur",
   });
@@ -87,14 +78,13 @@ export const ProfileManagement = ({
   });
 
   const onSubmit = async (data: FormData) => {
-    if (!data.email && !data.firstName && !data.lastName) {
+    if (!data.firstName && !data.lastName) {
       return;
     }
     form.clearErrors();
     const formData = new FormData();
     formData.append("userId", userId);
     formData.append("memberId", memberId.toString());
-    if (data.email) formData.append("email", data.email);
     if (data.firstName) formData.append("firstName", data.firstName);
     if (data.lastName) formData.append("lastName", data.lastName);
 
@@ -305,27 +295,14 @@ export const ProfileManagement = ({
               </div>
             </div>
 
-            <div className="space-y-1.5">
-              <Label
-                htmlFor="email"
-                className="text-[13px] font-normal text-[var(--dash-text-secondary)]"
-              >
-                Email
-              </Label>
-              <Input
-                {...form.register("email")}
-                id="email"
-                type="email"
-                name="email"
-                placeholder={initialValues?.email || "name@example.com"}
-                className={dashInputClass}
-              />
-              {form.formState.errors.email ? (
-                <p className="text-[12px] text-[var(--dash-negative)]">
-                  {form.formState.errors.email.message}
-                </p>
-              ) : null}
-            </div>
+            <p className="text-[13px] text-[var(--dash-text-secondary)]">
+              To change your email{initialValues?.email ? ` (${initialValues.email})` : ""},
+              go to{" "}
+              <Link href="/account" className="underline underline-offset-2">
+                account settings
+              </Link>
+              .
+            </p>
           </div>
 
           <div className="flex justify-end">

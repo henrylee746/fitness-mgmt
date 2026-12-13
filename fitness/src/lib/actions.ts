@@ -501,23 +501,19 @@ export const updateMember = async (
     const value = formData.get(name);
     return typeof value === "string" ? value.trim() || null : null;
   };
-  const email = field("email");
+  // Email is deliberately not read here. It changes only through BetterAuth's
+  // verified change-email flow on /account.
   const firstName = field("firstName");
   const lastName = field("lastName");
 
-  if (!email && !firstName && !lastName)
+  if (!firstName && !lastName)
     return { success: false, error: "No fields to update" };
 
   const memberUpdateData: Prisma.MemberUpdateManyMutationInput = {};
-  const userUpdateData: Prisma.UserUpdateInput = {};
 
   // Update Member fields
-  if (email) memberUpdateData.email = email;
   if (firstName) memberUpdateData.firstName = firstName;
   if (lastName) memberUpdateData.lastName = lastName;
-
-  // Update User fields (email and name)
-  if (email) userUpdateData.email = email;
 
   try {
     // Ensures row lock, cooldown enforcement, and both updates are atomic
@@ -535,13 +531,9 @@ export const updateMember = async (
       }
 
       const now = new Date();
-      const txUserData: Prisma.UserUpdateInput = { ...userUpdateData };
-      if (firstName || lastName) {
-        // Construct full name for User model using the locked member row
-        const updatedFirstName = firstName || existingMember.firstName || "";
-        const updatedLastName = lastName || existingMember.lastName || "";
-        txUserData.name = `${updatedFirstName} ${updatedLastName}`;
-      }
+      // Construct full name for User model using the locked member row
+      const updatedFirstName = firstName || existingMember.firstName || "";
+      const updatedLastName = lastName || existingMember.lastName || "";
 
       const updated = await tx.member.updateMany({
         where: {
@@ -563,7 +555,7 @@ export const updateMember = async (
 
       await tx.user.update({
         where: { id: userId },
-        data: txUserData,
+        data: { name: `${updatedFirstName} ${updatedLastName}` },
       });
 
       return { success: true };
