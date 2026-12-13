@@ -25,7 +25,7 @@ import {
   dashPrimaryBtn,
   dashSecondaryBtn,
 } from "@/components/dashboard/DashboardPrimitives";
-import { formatSessionDateTime } from "@/components/dashboard/format";
+import { LocalDate } from "@/components/dashboard/LocalDate";
 
 const formSchema = z.object({
   sessionId: z.string().min(1, { message: "Session is required" }),
@@ -249,7 +249,7 @@ export function createSessionColumns(
       header: "Date & time",
       cell: ({ row }) => (
         <span className="font-mono text-[12px] tabular-nums text-[var(--dash-text-secondary)]">
-          {formatSessionDateTime(row.getValue<Date>("dateTime"))}
+          <LocalDate value={row.getValue<Date>("dateTime")} format="dateTime" />
         </span>
       ),
     },
