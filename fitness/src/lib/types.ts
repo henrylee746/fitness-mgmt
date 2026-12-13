@@ -83,6 +83,16 @@ export type ClassSession = {
   trainerId: number;
 };
 
+export type AdminMemberSummary = {
+  id: number;
+  firstName: string;
+  lastName: string;
+  email: string;
+  role: string;
+  createdAt: Date;
+  _count: { bookings: number };
+};
+
 export type TrainerSessionAttendee = {
   id: number;
   firstName: string;

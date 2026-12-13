@@ -3,6 +3,7 @@ export const dynamic = "force-dynamic";
 import prisma from "@/lib/prisma";
 import { RoomBooking } from "./(components)/RoomBooking";
 import { ClassManagement } from "./(components)/ClassManagement";
+import { MemberManagement } from "./(components)/MemberManagement";
 import {
   getActiveMemberRole,
   getRooms,
@@ -12,6 +13,7 @@ import { forbidden, unauthorized } from "next/navigation";
 import { DashboardShell } from "@/components/dashboard/DashboardShell";
 import { StatCard } from "@/components/dashboard/DashboardPrimitives";
 import { formatSessionDateTime } from "@/components/dashboard/format";
+import { AdminMemberSummary } from "@/lib/types";
 
 export default async function Admin() {
   const [session, role] = await Promise.all([
@@ -23,7 +25,7 @@ export default async function Admin() {
 
   if (role !== "admin") forbidden();
 
-  const [sessions, trainers, rooms] = await Promise.all([
+  const [sessions, trainers, rooms, adminMember] = await Promise.all([
     prisma.classSession.findMany({
       where: {
         dateTime: {
@@ -51,7 +53,27 @@ export default async function Admin() {
       },
     }),
     getRooms(),
+    prisma.member.findUnique({
+      where: { userId: session.user.id },
+      select: { organizationId: true },
+    }),
   ]);
+
+  const members: AdminMemberSummary[] = adminMember
+    ? await prisma.member.findMany({
+        where: { organizationId: adminMember.organizationId },
+        select: {
+          id: true,
+          firstName: true,
+          lastName: true,
+          email: true,
+          role: true,
+          createdAt: true,
+          _count: { select: { bookings: true } },
+        },
+        orderBy: { createdAt: "desc" },
+      })
+    : [];
 
   const totalRoomCapacity = rooms.reduce((sum, r) => sum + r.capacity, 0);
   const totalBooked = sessions.reduce(
@@ -78,6 +100,7 @@ export default async function Admin() {
       sectionLinks={[
         { href: "#room-booking", label: "Room schedule" },
         { href: "#create-session", label: "Schedule class" },
+        { href: "#member-management", label: "Members" },
       ]}
     >
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
@@ -119,6 +142,8 @@ export default async function Admin() {
           <ClassManagement trainers={trainers} rooms={rooms} />
         </div>
       </div>
+
+      <MemberManagement members={members} />
     </DashboardShell>
   );
 }
