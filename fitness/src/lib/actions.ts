@@ -124,6 +124,8 @@ export async function getSessions(): Promise<ClassSessionWithRoomAndTrainer[]> {
   }
 }
 
+const VALID_ROLES = ["member", "trainer", "admin"] as const;
+
 /*
  * @param role - The role to update
  * @param userId - The user id
@@ -134,6 +136,48 @@ export async function updateRole(
   userId: string,
 ): Promise<{ success: boolean; error?: string }> {
   try {
+    const session = await getSession();
+    if (!session) {
+      return { success: false, error: "Unauthorized" };
+    }
+
+    if (
+      typeof role !== "string" ||
+      !(VALID_ROLES as readonly string[]).includes(role)
+    ) {
+      return { success: false, error: "Invalid role" };
+    }
+
+    if (typeof userId !== "string") {
+      return { success: false, error: "Invalid user" };
+    }
+
+    const callerRole = await getActiveMemberRole();
+    if (session.user.id !== userId) {
+      if (callerRole !== "admin") {
+        return {
+          success: false,
+          error: "Forbidden: only admins can update another user's role",
+        };
+      }
+    } else {
+      const allowedRoles = (
+        process.env.ALLOWED_SIGNUP_ROLES ?? "member,trainer,admin"
+      )
+        .split(",")
+        .map((r) => r.trim())
+        .filter((r) => (VALID_ROLES as readonly string[]).includes(r));
+      const safeAllowedRoles =
+        allowedRoles.length > 0 ? allowedRoles : ["member"];
+
+      if (callerRole !== "admin" && !safeAllowedRoles.includes(role)) {
+        return {
+          success: false,
+          error: "Forbidden: you are not permitted to assign this role",
+        };
+      }
+    }
+
     const member = await prisma.member.findUnique({
       where: { userId },
     });
@@ -144,6 +188,10 @@ export async function updateRole(
       where: { userId },
       data: { role },
     });
+    revalidatePath("/account");
+    revalidatePath("/admin");
+    revalidatePath("/trainer");
+    revalidatePath("/member");
     return { success: true };
   } catch {
     return { success: false, error: "Failed to update role" };
