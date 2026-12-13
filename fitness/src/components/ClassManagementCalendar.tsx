@@ -20,6 +20,8 @@ interface ClassManagementCalendarProps {
 export const ClassManagementCalendar = ({ onDateChange, onTimeChange }: ClassManagementCalendarProps) => {
   const [open, setOpen] = React.useState(false);
   const [date, setDate] = React.useState<Date | undefined>();
+  const startOfToday = new Date();
+  startOfToday.setHours(0, 0, 0, 0);
 
   return (
     <>
@@ -47,6 +49,7 @@ export const ClassManagementCalendar = ({ onDateChange, onTimeChange }: ClassMan
                 mode="single"
                 selected={date}
                 captionLayout="dropdown"
+                disabled={{ before: startOfToday }}
                 onSelect={(value: Date) => {
                   setDate(value);
                   setOpen(false);

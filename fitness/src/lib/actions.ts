@@ -244,11 +244,29 @@ export async function createSession(
   const trainerId = formData.get("trainer") as string;
   const roomId = formData.get("roomId") as string;
 
-  const date = formData.get("date") as string;
-  const time = formData.get("time") as string;
+  const rawDate = formData.get("date");
+  const rawTime = formData.get("time");
+
+  if (
+    typeof rawDate !== "string" ||
+    typeof rawTime !== "string" ||
+    !rawDate.trim() ||
+    !rawTime.trim()
+  ) {
+    return { success: false, error: "Invalid session date or time" };
+  }
+
+  const date = rawDate.trim();
+  const time = rawTime.trim();
 
   // Combine into 1 ISO datetime if needed:
   const datetime = new Date(`${date}T${time}`);
+  if (Number.isNaN(datetime.getTime())) {
+    return { success: false, error: "Invalid session date or time" };
+  }
+  if (datetime <= new Date()) {
+    return { success: false, error: "Session date must be in the future" };
+  }
 
   let room;
   try {

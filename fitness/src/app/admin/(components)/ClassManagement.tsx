@@ -31,19 +31,31 @@ import { Loader } from "@/components/ui/loader";
 import { toast } from "sonner";
 import { useState } from "react";
 
-const formSchema = z.object({
-  sessionName: z.string().min(1, { message: "Session name is required" }),
-  capacity: z.number().min(1, { message: "Capacity is required" }).max(20, {
-    message:
-      "Our largest room capacity is 20. Please enter a capacity of 20 or less.",
-  }),
-  trainer: z.string().min(1, { message: "Trainer is required" }),
-  date: z.string().min(1, { message: "Date is required" }),
-  //YYYY-MM-DD format e.g. "2026-02-10"
-  time: z.string().min(1, { message: "Time is required" }),
-  //8 characters is the format of the time e.g. "10:30:00"
-  roomId: z.string().min(1, { message: "Room is required" }),
-});
+const formSchema = z
+  .object({
+    sessionName: z.string().min(1, { message: "Session name is required" }),
+    capacity: z.number().min(1, { message: "Capacity is required" }).max(20, {
+      message:
+        "Our largest room capacity is 20. Please enter a capacity of 20 or less.",
+    }),
+    trainer: z.string().min(1, { message: "Trainer is required" }),
+    date: z.string().min(1, { message: "Date is required" }),
+    //YYYY-MM-DD format e.g. "2026-02-10"
+    time: z.string().min(1, { message: "Time is required" }),
+    //8 characters is the format of the time e.g. "10:30:00"
+    roomId: z.string().min(1, { message: "Room is required" }),
+  })
+  .refine(
+    (data) => {
+      if (!data.date || !data.time) return true;
+      const datetime = new Date(`${data.date}T${data.time}`);
+      return !Number.isNaN(datetime.getTime()) && datetime > new Date();
+    },
+    {
+      message: "Session date and time must be in the future",
+      path: ["time"],
+    },
+  );
 
 type FormData = z.infer<typeof formSchema>;
 
