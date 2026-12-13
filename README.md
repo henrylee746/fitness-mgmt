@@ -1,14 +1,14 @@
 # Health and Fitness Club Management System
 
-<img width="921" height="912" alt="image" src="https://github.com/user-attachments/assets/b5a3948c-5816-4d1d-8307-ac85320b7398" />
-
-
+![The Fitness Mgmt homepage, with a preview of the member dashboard](docs/homepage.jpg)
 
 <div align="center">
 
 **Built with Next.js, Prisma ORM, PostgreSQL, and Better Auth**
 
 A modern, full-stack gym management system supporting members, trainers, bookings, sessions, and health metrics with authentication.
+
+This started as the final project for COMP 3005 (Fall 2025) and has been developed further since.
 
 [Live Demo](https://www.fitnessmgmt.tech/)
 
@@ -49,7 +49,7 @@ A modern, full-stack gym management system supporting members, trainers, booking
 
 ## Documentation
 
-- **ER Diagram** - See `docs/flow.md`
+- **Application flow** - See [`fitness/docs/flow.md`](fitness/docs/flow.md)
 
 ---
 
