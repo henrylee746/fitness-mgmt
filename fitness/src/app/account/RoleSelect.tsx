@@ -28,9 +28,10 @@ export const RoleSelect = ({ userId }: { userId: string }) => {
     form.clearErrors();
     try {
       const result = await updateRole(data.role, userId);
-      if (!result?.success && result?.error) {
-        form.setError("root.serverError", { message: result.error });
-        toast.error(result.error);
+      if (!result?.success) {
+        const errorMessage = result?.error || "Failed to update role";
+        form.setError("root.serverError", { message: errorMessage });
+        toast.error(errorMessage);
         return;
       }
       toast.success("Role updated successfully");

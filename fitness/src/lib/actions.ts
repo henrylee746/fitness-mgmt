@@ -222,6 +222,17 @@ export async function getSessions(): Promise<ClassSessionWithRoomAndTrainer[]> {
   }
 }
 
+const VALID_ROLES = ["member", "trainer", "admin"] as const;
+
+/* Roles a person may give themselves, at signup or later from /account */
+function selfAssignableRoles(): string[] {
+  const roles = (process.env.ALLOWED_SIGNUP_ROLES ?? "member,trainer,admin")
+    .split(",")
+    .map((role) => role.trim())
+    .filter(Boolean);
+  return roles.length > 0 ? roles : ["member"];
+}
+
 /*
  * @param role - The role to update
  * @param userId - The user id
@@ -232,6 +243,37 @@ export async function updateRole(
   userId: string,
 ): Promise<{ success: boolean; error?: string }> {
   try {
+    const session = await getSession();
+    if (!session) {
+      return { success: false, error: "Unauthorized" };
+    }
+
+    if (
+      typeof role !== "string" ||
+      !(VALID_ROLES as readonly string[]).includes(role)
+    ) {
+      return { success: false, error: "Invalid role" };
+    }
+
+    if (typeof userId !== "string" || userId.trim().length === 0) {
+      return { success: false, error: "Invalid user" };
+    }
+
+    const callerRole = await getActiveMemberRole();
+    if (session.user.id !== userId) {
+      if (callerRole !== "admin") {
+        return {
+          success: false,
+          error: "Forbidden: only admins can update another user's role",
+        };
+      }
+    } else if (callerRole !== "admin" && !selfAssignableRoles().includes(role)) {
+      return {
+        success: false,
+        error: "Forbidden: you cannot give yourself that role",
+      };
+    }
+
     const member = await prisma.member.findUnique({
       where: { userId },
     });
@@ -242,6 +284,10 @@ export async function updateRole(
       where: { userId },
       data: { role },
     });
+    revalidatePath("/account");
+    revalidatePath("/admin");
+    revalidatePath("/trainer");
+    revalidatePath("/member");
     return { success: true };
   } catch {
     return { success: false, error: "Failed to update role" };
@@ -642,13 +688,7 @@ export const registerMember = async (
   const firstName = formData.get("firstName") as string;
   const lastName = formData.get("lastName") as string;
   const requestedRole = (formData.get("role") as string)?.trim() ?? "";
-  const allowedRoles = (
-    process.env.ALLOWED_SIGNUP_ROLES ?? "member,trainer,admin"
-  )
-    .split(",")
-    .map((role) => role.trim())
-    .filter(Boolean);
-  const safeAllowedRoles = allowedRoles.length > 0 ? allowedRoles : ["member"];
+  const safeAllowedRoles = selfAssignableRoles();
 
   // Intentional: signup allows user-selected roles, constrained by allowlist.
   const role = safeAllowedRoles.includes(requestedRole)
