@@ -1,12 +1,13 @@
 # Account settings
 
-Account settings at `/account` let signed-in users change their password, switch roles in `Role Select`, and initiate account deletion confirmation.
+Account settings at `/account` let signed-in users change their password, request an email change, switch roles and start account deletion.
 
 ## Sub-features
 
 - `account-password` validates current and new passwords (`>= 8` chars, matching confirmation) via BetterAuth `changePassword`.
-- `account-role-select` lets users inspect or update their role between `admin` and `trainer`.
-- `account-delete` opens the irreversible `Delete Account` confirmation dialog and distinguishes credential vs OAuth-only users.
+- `account-email` requests a sign-in email change. Nothing changes until the emailed link is used. Google-only users are told they cannot change it.
+- `account-role-select` sets the user's own role to `admin` or `trainer`, then redirects to that portal.
+- `account-delete` opens the `Delete Account` dialog. Credential users confirm with a password, others request an email.
 
 ## How to get to it (user POV)
 
@@ -14,19 +15,84 @@ Account settings at `/account` let signed-in users change their password, switch
 
 ## Driving it with verify-fitness
 
-Preconditions:
+Preconditions: `doctor` returns `"healthy": true`, the `v` helper from the [index](./README.md) is defined, and no sign-in ran in the last 60 seconds (this recipe uses all 3 allowed).
 
-- Run `doctor --run-id verify-1` returns `"healthy": true`.
-- A disposable signed-in credential user is logged in via `browser login`.
+- **Open the page.** Four cards render: `Update Password`, `Update Email`, `Role Select`, `Delete Account`.
 
-- **Navigate to Account Settings.** Sign in as `member2` (`sam.member@verify.test`) and open `/account`. Run `.agents/skills/verify-fitness/scripts/verify-fitness browser login --run-id verify-1 --role member2`, `goto --path /account`, and `wait --text "Account Settings"`. Cards `Update Password`, `Role Select`, and `Delete Account` render.
-- **Mismatch password validation.** Fill `#currentPassword` with `Password123!`, `#newPassword` with `NewPass123!`, `#confirmPassword` with `Mismatch123!`, and blur/click `Update Password`. Validation text `Passwords do not match` appears without calling the server.
-- **Change password successfully.** Fill `#confirmPassword` with `NewPass123!` and click `Update Password`. Toast `Password updated successfully` appears; resetting session and signing in with `NewPass123!` succeeds while `Password123!` fails.
-- **Open Delete Account confirmation dialog.** Click `Delete Account`, wait for password input (`Your password`), and click `Cancel` to dismiss without deleting the user. Dialog opens cleanly, detects credential provider, and closes cleanly.
-- **Proof.** Capture `/account` state. Run `snapshot` and `screenshot` to `/tmp/verify-fitness-evidence/verify-1/account.*`.
+```bash
+v browser reset-session
+v browser login --role member2
+v browser goto --path /account
+v browser wait --selector "#newEmail"
+```
+
+- **Request an email change.** An invalid address shows `Invalid email address`. A valid one shows a success toast, and `"user"."email"` stays unchanged.
+
+```bash
+v browser fill --selector "#newEmail" --value bad
+v browser press --key Tab
+v browser wait --text "Invalid email address"
+v browser fill --selector "#newEmail" --value sam.new@verify.test
+v browser press --key Tab
+v browser click --role button --name "Update Email"
+v browser wait --text "Check your new email for a verification link"
+v db --sql "select email from \"user\" where name='Sam Member'"
+```
+
+- **Start account deletion.** The dialog detects the credential provider. Confirming only requests a link, so the user row remains. `Cancel` closes it.
+
+```bash
+v browser click --role button --name "Delete Account"
+v browser wait --selector 'input[placeholder="Your password"]'
+v browser fill --selector 'input[placeholder="Your password"]' --value 'Password123!'
+v browser click --role button --name "Confirm Delete"
+v browser wait --text "Check your email for the deletion link"
+v db --sql "select count(*) from \"user\" where name='Sam Member'"
+v browser goto --path /account
+v browser click --role button --name "Delete Account"
+v browser wait --selector 'input[placeholder="Your password"]'
+v browser click --role button --name "Cancel"
+```
+
+- **Change the password.** A mismatch shows `Passwords do not match`. A match shows `Password updated successfully`.
+
+```bash
+v browser fill --selector "#currentPassword" --value 'Password123!'
+v browser fill --selector "#newPassword" --value 'NewPass123!'
+v browser fill --selector "#confirmPassword" --value 'Mismatch123!'
+v browser press --key Tab
+v browser wait --text "Passwords do not match"
+v browser fill --selector "#confirmPassword" --value 'NewPass123!'
+v browser press --key Tab
+v browser click --role button --name "Update Password"
+v browser wait --text "Password updated successfully"
+v browser snapshot --path /tmp/verify-fitness-evidence/verify-1/account.aria.txt
+v browser screenshot --path /tmp/verify-fitness-evidence/verify-1/account.png --full-page
+```
+
+- **Change role.** `Admin` is preselected whatever the current role is. Choosing `Trainer` lands on `/trainer`.
+
+```bash
+v browser click --selector "#trainer"
+v browser click --role button --name "Update Role"
+v browser wait --text "Role updated successfully"
+v browser wait --url /trainer
+v db --sql "select role from member where email='sam.member@verify.test'"
+```
+
+- **Prove the new password.** The new one signs in and the old one is rejected.
+
+```bash
+v browser reset-session
+v browser login --email sam.member@verify.test --password 'NewPass123!'
+v browser reset-session
+v browser login --email sam.member@verify.test --password 'Password123!' # must fail
+```
 
 ## Gotchas
 
-- `Update Password` disables its submit button after one successful password change (`updatedPassword` state) until the page reloads.
-- `Role Select` triggers `updateRole`, whose authorization is constrained on `fix/110-update-role-authz` (non-admins are denied role escalation).
-- Confirming `Delete Account` sends a verification link via mocked Resend (`RESEND_API_KEY`); do not verify live email delivery locally.
+- Press `Tab` before clicking a submit button after a field showed an inline error. These forms validate on blur, so the click itself removes the message, the button moves up and the click is lost. A real user hits this too.
+- `Update Password` disables its button after one successful change until the page reloads.
+- `updateRole` lets anyone take a role listed in `ALLOWED_SIGNUP_ROLES` (the harness and the default allow `member,trainer,admin`). Only admins can change another user's role.
+- The card headings are uppercased by CSS, which `eval` probes of `innerText` see. `wait --text` ignores case.
+- Unreachable locally: the emailed links (email change, deletion, then `/account-deleted`) need a real inbox. The Google-only variants need a real Google account.

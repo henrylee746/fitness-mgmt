@@ -11,9 +11,18 @@ This directory is the maintained source for verifying user-facing behavior in `f
 
 ## Driving conventions
 
+Recipes use this helper, from the repository root:
+
+```bash
+v() { .agents/skills/verify-fitness/scripts/verify-fitness "$@" --run-id verify-1; }
+```
+
+A line marked `# must fail` is expected to exit non-zero.
+
 - Prefer stable handles (`#id`, `aria-label`, button role + accessible name, route paths) over coordinates or fragile DOM depth.
 - Use `verify-fitness browser login` to sign in through `/signin` rather than injecting session cookies manually.
-- Wait on visible text, selectors, or URL changes (`verify-fitness browser wait`), not fixed sleeps.
+- Wait on visible text, selectors, or URL changes (`verify-fitness browser wait`), not fixed sleeps. Wait before probing with `eval`; a first dev compile can outlast a guess.
+- Sign in at most 3 times in any 60 seconds (BetterAuth's limit).
 - Reset auth state between role checks with `verify-fitness browser reset-session`.
 - Keep all proof artifacts under `/tmp/verify-fitness-evidence/<run-id>/` so `verify-fitness cleanup` preserves them.
 
@@ -21,7 +30,7 @@ This directory is the maintained source for verifying user-facing behavior in `f
 
 - Capture both the UI action and the reloaded post-mutation state, not only an immediate toast.
 - Pair UI proofs (`snapshot` + `screenshot`) with a `verify-fitness db` check of the mutated row (`"HealthMetric"`, `"Booking"`, `"class_session"`, `"member"`, `"user"`).
-- Inspect `next.log` and Chrome console output inside the ARIA snapshot for zero uncaught errors.
+- Before cleanup, count errors and keep the logs (cleanup deletes them): `grep -c '⨯' /tmp/verify-fitness-<run-id>/next.log` and `grep -c 'Hydration failed' /tmp/verify-fitness-<run-id>/chrome.log` should both print `0`, then copy both files into the evidence directory.
 - Report any unreachable entry point (for example Google OAuth consent screen or inbound email inbox) with the exact unmet precondition rather than marking it verified via another path.
 
 ## Feature entry contract
@@ -35,8 +44,8 @@ Each feature file starts with an H1 title and one summary paragraph, followed by
 
 ## Features
 
-- [Auth and onboarding](./auth-and-onboarding.md) covers signup, signin, role onboarding, and password reset error/auth gates.
-- [Member portal](./member-portal.md) covers member dashboard metrics, profile and weight updates, and group class registration.
-- [Trainer portal](./trainer-portal.md) covers trainer session filtering and member health-metric search + API RBAC.
-- [Admin portal](./admin-portal.md) covers room reassignment and new class session scheduling.
-- [Account settings](./account-settings.md) covers password updates, role switching, and account deletion dialogs.
+- [Auth and onboarding](./auth-and-onboarding.md) covers the landing page, signup, signin, role onboarding, password reset and route guards.
+- [Member portal](./member-portal.md) covers dashboard metrics and history, weight and name updates, and class booking and cancellation.
+- [Trainer portal](./trainer-portal.md) covers the trainer schedule and attendees, class filtering, member search and API RBAC.
+- [Admin portal](./admin-portal.md) covers creating, editing, moving and deleting class sessions, and the members table.
+- [Account settings](./account-settings.md) covers password and email changes, role switching, and account deletion.

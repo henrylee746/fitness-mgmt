@@ -214,15 +214,27 @@ export async function applyBrowserSettings(cdp, state, { viewport, tz } = {}) {
     if (!Number.isFinite(w) || !Number.isFinite(h) || w <= 0 || h <= 0) {
       throw new Error(`Invalid --viewport "${effectiveViewport}". Expected WxH (e.g. 1440x900).`);
     }
-    const shouldApplyViewport =
-      viewport !== undefined ||
-      (await cdp.evaluate("window.innerWidth + 'x' + window.innerHeight")) !== effectiveViewport;
-    if (shouldApplyViewport) {
-      await cdp.send("Emulation.setDeviceMetricsOverride", {
-        width: w,
-        height: h,
-        deviceScaleFactor: 1,
-        mobile: w <= 480,
+    const current = await cdp.evaluate("window.innerWidth + 'x' + window.innerHeight");
+    if (w <= 480) {
+      // Mobile emulation. It is dropped when this command disconnects, and the
+      // resize that follows closes open dropdowns and menus.
+      if (viewport !== undefined || current !== effectiveViewport) {
+        await cdp.send("Emulation.setDeviceMetricsOverride", {
+          width: w,
+          height: h,
+          deviceScaleFactor: 1,
+          mobile: true,
+        });
+      }
+    } else if (current !== effectiveViewport) {
+      // Resize the real window, which outlives this command, so later commands
+      // see no resize.
+      await cdp.send("Emulation.clearDeviceMetricsOverride").catch(() => {});
+      const [innerW, innerH] = (await cdp.evaluate("window.innerWidth + 'x' + window.innerHeight")).split("x").map(Number);
+      const { windowId, bounds } = await cdp.send("Browser.getWindowForTarget");
+      await cdp.send("Browser.setWindowBounds", {
+        windowId,
+        bounds: { width: bounds.width + w - innerW, height: bounds.height + h - innerH },
       });
     }
     if (viewport !== undefined && viewport !== state.viewport) {
@@ -298,9 +310,13 @@ export async function fillTarget(cdp, query, value) {
     if (!el) return { found: false };
     el.scrollIntoView({ block: "center", inline: "center" });
     el.focus();
-    const proto = el.tagName === "TEXTAREA" ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+    const protos = { TEXTAREA: HTMLTextAreaElement, SELECT: HTMLSelectElement };
+    const proto = (protos[el.tagName] || HTMLInputElement).prototype;
     const setter = Object.getOwnPropertyDescriptor(proto, "value").set;
     setter.call(el, ${JSON.stringify(String(value))});
+    if (el.tagName === "SELECT" && el.value !== ${JSON.stringify(String(value))}) {
+      return { found: true, error: "no option with that value" };
+    }
     el.dispatchEvent(new Event("input", { bubbles: true }));
     el.dispatchEvent(new Event("change", { bubbles: true }));
     el.dispatchEvent(new FocusEvent("blur", { bubbles: true }));
@@ -309,6 +325,9 @@ export async function fillTarget(cdp, query, value) {
 
   if (!result?.found) {
     throw new Error(`No visible input matched ${JSON.stringify(query)}`);
+  }
+  if (result.error) {
+    throw new Error(`Cannot fill ${JSON.stringify(query)}: ${result.error}`);
   }
   await sleep(100);
   return result;

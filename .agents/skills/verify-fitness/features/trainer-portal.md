@@ -1,12 +1,13 @@
 # Trainer portal
 
-The trainer portal at `/trainer` lets users with the `trainer` role filter upcoming group classes by trainer and search members by name to inspect their latest weight and weight target.
+The trainer portal at `/trainer` shows a trainer's own schedule with attendees, looks up members' weight metrics, and lists upcoming classes by trainer.
 
 ## Sub-features
 
-- `trainer-access` restricts `/trainer` and `/api/*/search` endpoints to signed-in `trainer` accounts.
+- `trainer-access` restricts `/trainer` and `/api/*/search` to `trainer` accounts.
+- `trainer-schedule` lists the signed-in trainer's upcoming classes. Expanding one shows attendee names and emails.
 - `trainer-class-filter` filters `Upcoming group classes` via `POST /api/trainer/search`.
-- `trainer-member-search` looks up `"MemberInfo"` via `POST /api/member/search` and renders weight metrics or `No matching members found`.
+- `trainer-member-search` matches a whole first or last name via `POST /api/member/search`.
 
 ## How to get to it (user POV)
 
@@ -14,20 +15,61 @@ The trainer portal at `/trainer` lets users with the `trainer` role filter upcom
 
 ## Driving it with verify-fitness
 
-Preconditions:
+Preconditions: `doctor` returns `"healthy": true`, the `v` helper from the [index](./README.md) is defined, and at most one sign-in ran in the last 60 seconds. `taylor.trainer` teaches `Morning Strength`, `Jordan Coach` teaches `Evening HIIT`.
 
-- Run `doctor --run-id verify-1` returns `"healthy": true`.
-- Baseline seed includes trainer `Taylor Trainer` (`taylor.trainer@verify.test`), trainer `Jordan Coach`, and member `Alex Member` with latest metric `184` / `175`.
+- **Check the API guards.** The responses are `403`, `403` and `401`.
 
-- **Access guard check.** Verify a member cannot open `/trainer` or query trainer APIs. Run `.agents/skills/verify-fitness/scripts/verify-fitness api --run-id verify-1 --method POST --path /api/member/search --as member --body '{"name":"Alex"}'`. Response status is `401` or `403` (never `200`).
-- **Open Trainer roster.** Sign in as `trainer` and navigate to `/trainer`. Run `.agents/skills/verify-fitness/scripts/verify-fitness browser login --run-id verify-1 --role trainer`, `goto --path /trainer`, and `wait --text "Trainer roster"`. Both `Morning Strength` and `Evening HIIT` appear in `Upcoming group classes`.
-- **Filter upcoming classes by trainer.** Open the trainer filter combobox (`aria-label="Filter by trainer"`) and choose `Taylor Trainer`. Click `--role combobox --name "Filter by trainer"` and click `--role option --name "Taylor Trainer"`. Table updates to show `Morning Strength` and excludes `Evening HIIT`.
-- **Search member metrics.** Fill placeholder `Search by first or last name` with `Alex` and click `Search`. Run `browser fill --placeholder "Search by first or last name" --value "Alex"` and `click --role button --name "Search"`. Result card displays `Alex Member` (`alex.member@verify.test`) with `184 lbs` (`Current`) and `175 lbs` (`Target`).
-- **Empty search state.** Wait 3 seconds for client search cooldown, search `Nonexistent`, and confirm `No matching members found` renders without uncaught errors.
-- **Proof.** Capture populated trainer page. Run `snapshot` and `screenshot` to `/tmp/verify-fitness-evidence/verify-1/trainer.*`.
+```bash
+v api --method POST --path /api/member/search --as member --body '{"name":"Alex"}'
+v api --method POST --path /api/trainer/search --as member --body '{"id":""}'
+v api --method POST --path /api/trainer/search --as anon --body '{"id":""}'
+```
+
+- **Open the schedule and attendees.** `Morning Strength` expands to show `alex.member@verify.test`.
+
+```bash
+v browser reset-session
+v browser login --role trainer
+v browser goto --path /trainer --viewport 1440x900
+v browser wait --text "Trainer roster"
+v browser click --selector '#my-schedule button[aria-expanded]'
+v browser wait --text "alex.member@verify.test"
+```
+
+- **Filter by trainer.** Read the table itself, because `Morning Strength` also appears in the schedule above.
+
+```bash
+v browser click --role combobox --name "Filter by trainer"
+v browser click --role option --name "Taylor Trainer"
+v browser wait --selector '#classes [role=combobox]:not([disabled])'
+v browser eval --expr 'document.querySelector("#classes tbody").innerText'
+v browser click --role combobox --name "Filter by trainer"
+v browser click --role option --name "All trainers"
+v browser wait --text "Evening HIIT"
+```
+
+- **Search a member.** The card shows the latest weight, target and remaining amount.
+
+```bash
+v browser fill --placeholder "Search by first or last name" --value Alex
+v browser click --role button --name "Search"
+v browser wait --selector '#member-lookup li'
+v browser eval --expr 'document.querySelector("#member-lookup").innerText'
+v browser screenshot --path /tmp/verify-fitness-evidence/verify-1/trainer.png --full-page
+```
+
+- **Search with no match.** `No matching members found`.
+
+```bash
+v browser fill --placeholder "Search by first or last name" --value Nonexistent
+v browser wait --selector '#member-lookup button[type=submit]:not([disabled])'
+v browser click --role button --name "Search"
+v browser wait --text "No matching members found"
+```
 
 ## Gotchas
 
-- `MemberSearch` enforces a 3-second client cooldown after every search (disabling the `Search` button briefly). Wait until the `Search` button is enabled before issuing a second query.
-- `"MemberInfo"` uses `SELECT DISTINCT ON (m."id") ... ORDER BY m."id", h."timestamp" DESC NULLS LAST`; if `launch` did not create the `"MemberInfo"` view, member search returns `500`.
-- Remember that `auth.ts` enables 60-second `cookieCache`; changing a role in DB during the same session won't reflect until signing out and back in.
+- `MemberSearch` disables `Search` for 3 seconds after each search.
+- A member with no check-ins (search `Morgan`) shows `—` for both weights and `On target`. That last label is an app bug, not a passing state.
+- `"MemberInfo"` backs the search. If `launch` did not create the view, the search returns `500`.
+- The role is read on each request, so changing `"member"."role"` with `db` applies on the next page load.
