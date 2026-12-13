@@ -128,7 +128,12 @@ export function requirePg(appDir) {
   if (!fs.existsSync(pgEntry)) {
     throw new Error(`Cannot find pg in ${appDir}/node_modules. Run npm install in ${appDir} first.`);
   }
-  return req(pgEntry);
+  const pg = req(pgEntry);
+  // The app stores UTC in `timestamp without time zone`. pg would otherwise write
+  // and read those columns in this machine's zone.
+  pg.defaults.parseInputDatesAsUTC = true;
+  pg.types.setTypeParser(1114, (value) => `${value.replace(" ", "T")}Z`);
+  return pg;
 }
 
 function findChromeBinary() {
@@ -542,7 +547,7 @@ export async function launchStack(opts) {
       // -k "" turns off the Unix socket, whose path would exceed the OS limit under scratch dirs.
       pids.postgres = spawnDetachedLogged(
         path.join(bin, "postgres"),
-        ["-D", dataDir, "-h", "127.0.0.1", "-p", String(dbPort), "-k", "", "-c", "max_connections=60"],
+        ["-D", dataDir, "-h", "127.0.0.1", "-p", String(dbPort), "-k", "", "-c", "max_connections=60", "-c", "timezone=UTC"],
         { cwd: scratchDir, env: childEnv, logFile: pgLog },
       );
       postgresPid = pids.postgres;

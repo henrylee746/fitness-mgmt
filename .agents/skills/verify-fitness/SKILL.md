@@ -7,6 +7,8 @@ description: "Verify the fitness-mgmt Next.js web application and BetterAuth/RES
 
 Drive the `fitness-mgmt` Next.js application (`fitness/`) end-to-end as a real user across browser routes (`/`, `/signin`, `/signup`, `/onboarding`, `/member`, `/trainer`, `/admin`, `/account`, `/reset-password`) and authenticated HTTP routes (`/api/auth/*`, `/api/member/search`, `/api/trainer/search`), backed by a disposable loopback PostgreSQL 17 server.
 
+If `bun` is not on `PATH`, install it in a scratch directory (`npm install --prefix <dir> bun`) and add `<dir>/node_modules/.bin`.
+
 All helper invocations below assume the repository root as current working directory and Node 22+ on `PATH` (use `/Users/henrlee/.local/share/node/node-v24.24.0-darwin-arm64/bin` if your default `node` is older).
 
 ## Launch
@@ -24,7 +26,8 @@ Optional flags:
 - `--port <n>`, `--db-port <n>`, `--cdp-port <n>`: pin ports instead of auto-allocating free loopback ports.
 - `--evidence-dir <dir>`: store proof outside `/tmp/verify-fitness-evidence/<run-id>`.
 - `--tz <IANA>`: pin headless Chrome's timezone (for example `Asia/Tokyo` or `Pacific/Auckland`).
-  The Next server always runs with `TZ=UTC`, like production. Drive any page that shows a date with a non-UTC `--tz` to catch server and browser disagreeing.
+  The Next server and Postgres always run in UTC, like production. Drive any page that shows a date with a non-UTC `--tz` to catch server and browser disagreeing.
+  `browser goto --tz` overrides the zone only while a command is connected, so anything formatted between commands uses the launch zone. Pin the zone at `launch`.
 - `--no-seed`: start with empty schema tables (for onboarding or race-condition tests).
 - `--database-url <url>`: target an existing local PostgreSQL instance instead of starting one (non-loopback URLs are rejected unless `--allow-remote-db` is passed).
 
@@ -33,7 +36,7 @@ Launch invariants:
 - **Ready means usable:** `launch` waits for Postgres to accept connections, runs `prisma generate` when `prisma/schema.prisma` is newer than `generated/prisma/client.ts`, pushes schema + `"MemberInfo"` view + `check_session_capacity` triggers, waits for HTTP 200 on `/` and `/api/auth/get-session`, completes baseline seeding, and verifies Chrome CDP `/json/version`.
 - **Never reads `.env`:** `launch` explicitly overrides `DATABASE_URL`, `BETTER_AUTH_URL`, `NEXT_PUBLIC_BETTER_AUTH_URL`, `BETTER_AUTH_SECRET`, `RESEND_API_KEY`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, and `ALLOWED_SIGNUP_ROLES`.
 - **Single-driver isolation:** `launch` inspects active `/tmp/verify-fitness-*` runs and `<appDir>/.next/dev/lock` and refuses to double-drive an `--app-dir` that already has a live Next.js dev server. Use a separate git worktree for concurrent runs.
-- **Stand-in disclosure:** Default runs use a throwaway local Postgres and `next dev` with stubbed Resend/Google OAuth env vars rather than remote Neon/Vercel Postgres or real SMTP/OAuth providers.
+- **Stand-in disclosure:** Default runs use a throwaway local Postgres and `next dev` with stubbed Resend/Google OAuth env vars rather than the production database or real SMTP/OAuth providers.
 
 Seeded baseline accounts (password `Password123!` for all):
 
@@ -70,11 +73,13 @@ Read the feature map in [features/README.md](./features/README.md) first, then f
   .agents/skills/verify-fitness/scripts/verify-fitness browser click --run-id verify-1 --role button --name "Save metrics"
   .agents/skills/verify-fitness/scripts/verify-fitness browser wait --run-id verify-1 --text "181"
   ```
+- `--viewport` widths above 480 resize the real window and stay. Widths of 480 and under are emulated and reapplied per command, which closes open dropdowns and menus between commands, so open and pick inside one `eval` there.
+- `fill` works on inputs, textareas and native `<select>` (pass the option value). Radix selects need `click` on the trigger, then on the option.
 - Probe API authorization and HTTP payloads with real signed-in session cookies:
   ```bash
   .agents/skills/verify-fitness/scripts/verify-fitness api --run-id verify-1 --method POST --path /api/member/search --as member --body '{"name":"Alex"}'
   ```
-- Inspect database state after mutations:
+- Inspect database state after mutations (zone-less timestamps print as UTC, ending in `Z`):
   ```bash
   .agents/skills/verify-fitness/scripts/verify-fitness db --run-id verify-1 --sql 'SELECT weight, "weightGoal" FROM "HealthMetric" ORDER BY id DESC LIMIT 3'
   ```

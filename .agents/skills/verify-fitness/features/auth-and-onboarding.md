@@ -1,35 +1,98 @@
 # Auth and onboarding
 
-Auth and onboarding let new users register with email and password, sign in to an existing verified account, choose their initial gym role on `/onboarding`, and view password reset forms cleanly without crashing.
+Auth and onboarding take a visitor from the landing page through signup, sign-in and role selection, handle password reset, and guard the portals.
 
 ## Sub-features
 
-- `auth-signup` creates a pending unverified user via `/signup` and renders verification instructions.
-- `auth-signin` signs in a verified account on `/signin` and routes to `/member`.
-- `auth-onboarding` lets an authenticated user without a `Member` row select `member`, `trainer`, or `admin` on `/onboarding`.
-- `auth-guard` returns unauthorized/forbidden on protected portals when signed out or holding the wrong role.
+- `auth-landing` offers `Get started` / `Sign in` when signed out and the user's portal when signed in.
+- `auth-signup` creates an unverified user and shows `Check your email`.
+- `auth-signin` signs in a verified account and routes to `/member`, whatever the role.
+- `auth-onboarding` lets a user without a `member` row pick `member`, `trainer` or `admin`.
+- `auth-reset` sends a reset link and rejects `/reset-password` without a token.
+- `auth-guard` shows Unauthorized when signed out and Forbidden for the wrong role.
 
 ## How to get to it (user POV)
 
-- Click `Get started` or `Sign in` in the header (or `Create account` in the hero) on `/` to reach `/signup` or `/signin`.
-- Visit `/onboarding` after verification or first login when no `Member` record exists yet.
+- On `/`, click `Get started` or `Sign in` in the header, or `Create account` in the hero.
+- A first sign-in without a role lands on `/member`, which offers `Go to onboarding`. The emailed verification link goes to `/onboarding` directly.
 - Click `Reset password` on `/signin` to reach `/request-password-reset`.
 
 ## Driving it with verify-fitness
 
-Preconditions:
+Preconditions: `doctor` returns `"healthy": true`, the `v` helper from the [index](./README.md) is defined, and at most one sign-in ran in the last 60 seconds.
 
-- Run `doctor --run-id verify-1` returns `"healthy": true`.
-- Browser starts logged out (`reset-session`).
+- **Sign up from the landing page.** `db` shows the new user.
 
-- **Sign up via UI.** Open `/signup`, fill `#firstName`, `#lastName`, `#email`, and `#password`, and click `Create Account`. Run `.agents/skills/verify-fitness/scripts/verify-fitness browser goto --run-id verify-1 --path /signup`, `fill` each field with a unique address `new.user@verify.test`, and click `Create Account`. Text `check your email` or verification notice appears and `db` confirms a new row in `"user"`.
-- **Sign in as seeded member.** Sign in via `/signin`. Run `.agents/skills/verify-fitness/scripts/verify-fitness browser login --run-id verify-1 --role member`. Browser leaves `/signin` and reaches `/member` with heading `Member hub`.
-- **Onboarding role assignment.** Sign up a fresh user, verify `"emailVerified" = true` in DB (substituting for clicking the Resend email link), sign in via `/signin`, visit `/onboarding`, choose `Member + Trainer` (`#desc-r2`), and click `Continue`. Browser redirects to `/trainer` and `db` shows a `"member"` row with `role = 'trainer'`.
-- **Unauthenticated portal protection.** Clear session and visit `/member` and `/admin`. Run `.agents/skills/verify-fitness/scripts/verify-fitness browser reset-session --run-id verify-1`, then `goto --path /member`. Unauthorized screen renders with sign-in guidance instead of dashboard data.
-- **Proof.** Capture `/member` after login. Run `snapshot` and `screenshot` to `/tmp/verify-fitness-evidence/verify-1/auth-signin.*`.
+```bash
+v browser reset-session
+v browser goto --path / --viewport 1440x900
+v browser wait --text "Class scheduling and member metrics"
+v browser click --selector 'header a[href="/signup"]'
+v browser wait --selector "#firstName"
+v browser fill --selector "#firstName" --value New
+v browser fill --selector "#lastName" --value User
+v browser fill --selector "#email" --value new.user@verify.test
+v browser fill --selector "#password" --value 'Password123!'
+v browser click --role button --name "Create Account"
+v browser wait --text "Check your email"
+v db --sql "update \"user\" set \"emailVerified\"=true where email='new.user@verify.test' returning email"
+```
+
+- **Sign in and onboard as a trainer.** The browser ends on `/trainer` with a `trainer` row.
+
+```bash
+v browser goto --path /signin
+v browser fill --selector "#email" --value new.user@verify.test
+v browser fill --selector "#password" --value 'Password123!'
+v browser click --role button --name "Sign In"
+v browser wait --text "Member not found"
+v browser click --role link --name "Go to onboarding"
+v browser wait --text "Welcome, New!"
+v browser click --selector "#desc-r2"
+v browser click --role button --name "Continue"
+v browser wait --url /trainer
+v browser wait --text "Trainer roster"
+v db --sql "select role from member where email='new.user@verify.test'"
+v browser screenshot --path /tmp/verify-fitness-evidence/verify-1/onboarding.png --full-page
+```
+
+- **Guards when signed out.** Portals show `You need to be signed in`, `/onboarding` redirects to `/signin`.
+
+```bash
+v browser reset-session
+v browser goto --path /member
+v browser wait --text "You need to be signed in"
+v browser goto --path /admin
+v browser wait --text "You need to be signed in"
+v browser goto --path /onboarding
+v browser wait --url /signin
+```
+
+- **Password reset.** A missing token shows `Invalid token`. A request creates a `reset-password:` row.
+
+```bash
+v browser goto --path /reset-password
+v browser wait --text "Invalid token"
+v browser goto --path /request-password-reset
+v browser fill --selector 'input[name="email"]' --value alex.member@verify.test
+v browser click --role button --name "Request Password Reset"
+v browser wait --text "Reset email sent"
+v db --sql "select count(*) from verification where identifier like 'reset-password:%'"
+```
+
+- **Wrong role.** A member sees Forbidden on `/admin`.
+
+```bash
+v browser login --role member
+v browser goto --path /admin
+v browser wait --text "Forbidden"
+v browser snapshot --path /tmp/verify-fitness-evidence/verify-1/auth-forbidden.aria.txt
+```
 
 ## Gotchas
 
-- `RESEND_API_KEY` is stubbed in verification runs, so verification links are recorded in `"verification"` / user signup rather than delivered to a real inbox; updating `"user"."emailVerified" = true` substitutes for clicking the verification email link and leaves live email delivery unverified.
-- Google OAuth redirects to `accounts.google.com` are mocked (`GOOGLE_CLIENT_ID="verify-google-client-id"`) and cannot complete end-to-end against Google locally.
-- BetterAuth limits `/api/auth/sign-in/email` and `/api/auth/sign-up/email` to 3 requests per 60s per IP (`127.0.0.1` in headless Chrome); space repeated logins or test rate limits intentionally last.
+- `RESEND_API_KEY` is a dummy, so no mail is delivered and `next.log` records `Failed to send email`. Setting `"user"."emailVerified"` substitutes for the verification link. Signup verification uses a signed token, so it adds no `"verification"` row.
+- Google sign-in has dummy client credentials and nothing intercepts the redirect, so it is unreachable locally.
+- BetterAuth limits `/sign-in/email` and `/sign-up/email` to 3 requests per 60 seconds per IP. A fourth `browser login` fails with `Login stayed on /signin`.
+- The signed-out landing page already contains `Member hub` in its mock-up, so that text does not prove you reached `/member`.
+- The header's `Sign in` and `Get started` are hidden on `/signin`, `/signup` and narrow screens (use `Open menu` there).

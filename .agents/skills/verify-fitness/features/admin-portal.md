@@ -1,32 +1,115 @@
 # Admin portal
 
-The admin portal at `/admin` lets users with the `admin` role reassign rooms for upcoming class sessions and schedule new class sessions with room capacity enforcement.
+The admin portal at `/admin` lets `admin` users schedule, edit, move and delete class sessions, and view the organization's members.
 
 ## Sub-features
 
 - `admin-access` restricts `/admin` to signed-in `admin` accounts.
-- `admin-room-booking` lists upcoming sessions in `Room schedule` and lets admins reassign a session's room via each row's `Edit room` button.
-- `admin-class-create` creates a new `ClassSession` in `Schedule class` after validating capacity against the chosen room's capacity.
+- `admin-room-booking` moves an upcoming session to another room from its row menu.
+- `admin-session-edit` edits a session's name, capacity, trainer, room, date and time.
+- `admin-session-delete` deletes a session and its bookings after a confirmation.
+- `admin-class-create` creates a future session in `Schedule class` within the room's capacity.
+- `admin-members` lists members with `Name`, `Email`, `Role`, `Bookings` and `Joined`.
 
 ## How to get to it (user POV)
 
 - Sign in as `morgan.admin@verify.test`, then click `Admin` in the header or sidebar (or navigate to `/admin`).
+- Each row in `Room schedule` has an `Actions for <session>` menu with `Edit session`, `Edit room` and `Delete session`.
 
 ## Driving it with verify-fitness
 
-Preconditions:
+Preconditions: `doctor` returns `"healthy": true`, the `v` helper from the [index](./README.md) is defined, and the data is a fresh seed (rooms `1` Studio A, `2` Studio B, `3` Cycle Room). Launch with a non-UTC `--tz`.
 
-- Run `doctor --run-id verify-1` returns `"healthy": true`.
-- Baseline seed includes `Morgan Admin` (`morgan.admin@verify.test`), 3 rooms (`Studio A` cap 20, `Studio B` cap 12, `Cycle Room` cap 15), and `Evening HIIT` (cap 10, currently in `Studio B`).
+- **Open the schedule.** `Morning Strength` and `Evening HIIT` are listed.
 
-- **Open Admin schedule.** Sign in as `admin` and navigate to `/admin`. Run `.agents/skills/verify-fitness/scripts/verify-fitness browser login --run-id verify-1 --role admin`, `goto --path /admin`, and `wait --text "Admin schedule"`. `Room schedule` shows room cards plus `Morning Strength` and `Evening HIIT`.
-- **Reassign session room.** Click `Edit room` on the `Evening HIIT` row, select `#edit-room-<sessionId>-<roomId>` for `Cycle Room`, and click `Save changes`. Toast `Session room updated` appears, table updates `Evening HIIT` to `Cycle Room`, and `db` confirms `roomId` changed on `"class_session"`.
-- **Create a new session.** In `Schedule class`, fill `#sessionName` with `Lunch Kettlebells`, `#capacity` with `12`, pick trainer `Taylor Trainer` in `#trainer-select`, choose a future date via `#date-picker`, set `#time-picker` to `11:30:00`, choose `#create-room-<roomId>` (`Studio A`), and click `Create session`. Toast `Session created` appears, `Lunch Kettlebells` renders in `Room schedule` after revalidation, and `db` contains the new `"class_session"` row.
-- **Reject over-capacity room assignment.** In `Edit room`, oversized rooms are disabled (`Too small (<cap>)`) and submitting an over-capacity class via `Schedule class` returns an error message without mutating `"class_session"`.
-- **Proof.** Capture `/admin` after session creation. Run `snapshot` and `screenshot` to `/tmp/verify-fitness-evidence/verify-1/admin.*`.
+```bash
+v browser reset-session
+v browser login --role admin
+v browser goto --path /admin --viewport 1440x900
+v browser wait --text "Admin schedule"
+```
+
+- **See a disabled room.** For `Morning Strength` (capacity 15), `Studio B` reads `Too small (12)`.
+
+```bash
+v browser click --selector 'button[aria-label="Actions for Morning Strength"]'
+v browser click --role menuitem --name "Edit room"
+v browser wait --text "Too small (12)"
+v browser click --role button --name "Cancel"
+```
+
+- **Move a session.** Toast `Session room updated`.
+
+```bash
+HIIT=$(v db --sql "select id from class_session where name='Evening HIIT'" | grep -o '"id": *[0-9]*' | grep -o '[0-9]*')
+v browser click --selector 'button[aria-label="Actions for Evening HIIT"]'
+v browser click --role menuitem --name "Edit room"
+v browser click --selector "#edit-room-$HIIT-3"
+v browser click --role button --name "Save changes"
+v browser wait --text "Session room updated"
+```
+
+- **Create a session.** A capacity above every room is rejected in the form. A valid one shows toast `Session created`, renders `11:30 AM`, and stores the UTC equivalent.
+
+```bash
+v browser fill --selector "#sessionName" --value "Lunch Kettlebells"
+v browser fill --selector "#capacity" --value 25
+v browser click --role button --name "Create session"
+v browser wait --text "Largest room capacity is 20"
+v browser fill --selector "#capacity" --value 12
+v browser click --selector "#trainer-select"
+v browser click --role option --name "Taylor Trainer"
+v browser click --selector "#date-picker"
+DAY=$(v browser eval --expr 'new Date(Date.now()+864e5).toLocaleDateString()' | grep -o '[0-9/]\{8,\}')
+v browser click --selector "button[data-day=\"$DAY\"]"
+v browser fill --selector "#time-picker" --value "11:30:00"
+v browser click --selector "#create-room-1"
+v browser click --role button --name "Create session"
+v browser wait --text "Session created"
+v browser wait --text "11:30 AM"
+v db --sql "select name,capacity,\"roomId\",\"dateTime\" from class_session where name='Lunch Kettlebells'"
+```
+
+- **Edit a session.** Toast `Session updated`, and the stored time does not move.
+
+```bash
+LK=$(v db --sql "select id from class_session where name='Lunch Kettlebells'" | grep -o '"id": *[0-9]*' | grep -o '[0-9]*')
+v browser click --selector 'button[aria-label="Actions for Lunch Kettlebells"]'
+v browser click --role menuitem --name "Edit session"
+v browser wait --selector "#edit-name-$LK"
+v browser fill --selector "#edit-name-$LK" --value "Lunch Kettlebells Plus"
+v browser fill --selector "#edit-trainer-$LK" --value 2
+v browser click --role button --name "Save session"
+v browser wait --text "Session updated"
+v db --sql "select name,\"trainerId\",\"dateTime\" from class_session where id=$LK"
+```
+
+- **Delete a session.** The dialog warns `cannot be undone`. `Keep session` closes it, `Delete session` removes the row.
+
+```bash
+v browser click --selector 'button[aria-label="Actions for Lunch Kettlebells Plus"]'
+v browser click --role menuitem --name "Delete session"
+v browser wait --text "cannot be undone"
+v browser click --role button --name "Keep session"
+v browser click --selector 'button[aria-label="Actions for Lunch Kettlebells Plus"]'
+v browser click --role menuitem --name "Delete session"
+v browser click --role button --name "Delete session"
+v browser wait --text "Session deleted"
+v db --sql "select count(*) from class_session where id=$LK"
+```
+
+- **Proof.** The `Members` table header shows `N members`.
+
+```bash
+v browser wait --text "morgan.admin@verify.test"
+v browser snapshot --path /tmp/verify-fitness-evidence/verify-1/admin.aria.txt
+v browser screenshot --path /tmp/verify-fitness-evidence/verify-1/admin.png --full-page
+```
 
 ## Gotchas
 
-- `Room schedule` and `columns.tsx` iterate `rooms` dynamically and preload rooms on the server, avoiding fixed 3-room indexing or N+1 client `getRooms` fetches.
-- `updateSessionRoom` enforces a 30-second cooldown keyed by `"class_session"."updatedAt"`; wait 30s or target a distinct session row when testing consecutive updates.
-- Browser date selection in `ClassManagementCalendar` formats local ISO dates cleanly via `toLocalISODate` (tested explicitly with `launch --tz Asia/Tokyo`).
+- `updateSessionRoom` has a 30-second cooldown keyed on `"class_session"."updatedAt"`, so `Edit room` is also refused just after creating or editing that session.
+- The two room radios have opposite id orders: `#edit-room-<sessionId>-<roomId>` in `Edit room`, `#edit-room-<roomId>-<sessionId>` in `Edit session`.
+- The `Edit session` trainer control is a native `<select>`, so `fill` it with the trainer id. The create form's `#trainer-select` is a Radix select, so click the option.
+- Past days are disabled in the date pickers, and the server rejects a past date and time.
+- Dates show in the browser's zone after hydration. The forms send `dateTimeIso`, converted from that zone.
