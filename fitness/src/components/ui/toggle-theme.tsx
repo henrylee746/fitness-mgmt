@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useRef, useSyncExternalStore } from "react";
 import { Moon, Sun } from "lucide-react";
 import { flushSync } from "react-dom";
 import { useTheme } from "next-themes"
@@ -41,13 +41,13 @@ export const ToggleTheme = ({
   ...props
 }: ToggleThemeProps) => {
   const { setTheme, resolvedTheme } = useTheme()
-  const [isDark, setIsDark] = useState(false);
+  const isMounted = useSyncExternalStore(
+    () => () => {},
+    () => true,
+    () => false,
+  );
+  const isDark = isMounted && resolvedTheme === "dark";
   const buttonRef = useRef<HTMLButtonElement>(null);
-
-  // Sync local state with resolvedTheme
-  useEffect(() => {
-    setIsDark(resolvedTheme === "dark");
-  }, [resolvedTheme]);
 
   const toggleTheme = useCallback(async () => {
     if (!buttonRef.current) return;
