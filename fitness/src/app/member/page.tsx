@@ -4,6 +4,7 @@ import { getSessions, getMember } from "@/lib/actions";
 import { Suspense } from "react";
 import { ProfileManagement } from "./(components)/ProfileManagement";
 import { MemberDashboard } from "./(components)/MemberDashboard";
+import { MetricsHistory } from "./(components)/MetricsHistory";
 import { GroupClass } from "./(components)/GroupClass";
 import { SessionGuard } from "@/components/SessionGuard";
 import { Button } from "@/components/ui/button";
@@ -70,8 +71,9 @@ export default async function Members() {
       </div>
       <div className="flex justify-center items-start flex-wrap gap-6 lg:gap-8 font-sans py-6 px-4">
         <ProfileManagement userId={user.id} memberId={member.id} />
-        <div className="flex flex-col items-center justify-center gap-6">
+        <div className="flex flex-col items-center justify-center gap-6 w-full xl:max-w-2xl lg:max-w-lg md:max-w-md sm:max-w-sm max-w-xs">
           <MemberDashboard member={member} />
+          <MetricsHistory metrics={member.metrics} />
           <Suspense
             fallback={
               <SkeletonCard className="w-full xl:max-w-2xl lg:max-w-lg md:max-w-md sm:max-w-md sm:max-w-sm max-w-xs" />

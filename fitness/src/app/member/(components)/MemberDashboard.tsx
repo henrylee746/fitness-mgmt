@@ -16,18 +16,11 @@ export const MemberDashboard = async ({
 }: {
   member: MemberWithBookingsAndMetrics | null;
 }) => {
-  const currWeight =
-    member?.metrics && member?.metrics.length > 0
-      ? member?.metrics[member.metrics.length - 1]?.weight
-      : null;
-  const lastSubmitted =
-    member?.metrics && member?.metrics.length > 0
-      ? member?.metrics[member.metrics.length - 1]?.timestamp
-      : null;
-  const weightGoal =
-    member?.metrics && member?.metrics.length > 0
-      ? member?.metrics[member.metrics.length - 1]?.weightGoal
-      : null;
+  const latestMetric =
+    member?.metrics && member.metrics.length > 0 ? member.metrics[0] : null;
+  const currWeight = latestMetric?.weight ?? null;
+  const lastSubmitted = latestMetric?.timestamp ?? null;
+  const weightGoal = latestMetric?.weightGoal ?? null;
   const pastClasses = member
     ? member?.bookings.filter(
         (booking: Booking) => booking.classSession.dateTime < new Date(),
