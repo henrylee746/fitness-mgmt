@@ -141,7 +141,11 @@ export default async function Admin() {
 
       <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_340px] gap-6 items-start">
         <div className="min-w-0">
-          <RoomBooking sessions={sessions} rooms={rooms} />
+          <RoomBooking
+            sessions={sessions}
+            rooms={rooms}
+            trainers={trainers}
+          />
         </div>
         <div className="min-w-0">
           <ClassManagement trainers={trainers} rooms={rooms} />

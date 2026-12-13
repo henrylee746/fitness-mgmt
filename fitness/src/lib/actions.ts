@@ -423,6 +423,204 @@ export async function createSession(
   return { success: true };
 }
 
+type ActionResult = { success: boolean; error?: string };
+
+function parsePositiveInt(value: FormDataEntryValue | null): number | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  const num = Number(trimmed);
+  if (!isValidPgInt4(num) || num < 1) return null;
+  return num;
+}
+
+function parseFutureSessionDate(
+  formData: FormData,
+): { date: Date } | { error: string } {
+  const rawIso = formData.get("dateTimeIso");
+  let parsed: Date;
+
+  if (typeof rawIso === "string" && rawIso.trim().length > 0) {
+    parsed = new Date(rawIso.trim());
+  } else {
+    const rawDate = formData.get("date");
+    const rawTime = formData.get("time");
+    if (
+      typeof rawDate !== "string" ||
+      typeof rawTime !== "string" ||
+      !rawDate.trim() ||
+      !rawTime.trim()
+    ) {
+      return { error: "Session date and time are required" };
+    }
+    parsed = new Date(`${rawDate.trim()}T${rawTime.trim()}`);
+  }
+
+  if (Number.isNaN(parsed.getTime())) {
+    return { error: "Invalid session date and time" };
+  }
+
+  if (parsed <= new Date()) {
+    return { error: "Session date must be in the future" };
+  }
+
+  return { date: parsed };
+}
+
+/*
+ * Updates an existing class session's details, trainer, room, capacity, and schedule.
+ * Enforces admin authorization, room capacity bounds, and existing booking counts.
+ */
+export async function updateSession(formData: FormData): Promise<ActionResult> {
+  const authError = await requireAdmin();
+  if (authError) return authError;
+
+  const sessionId = parsePositiveInt(formData.get("sessionId"));
+  if (!sessionId) {
+    return { success: false, error: "Invalid session ID" };
+  }
+
+  const rawName = formData.get("sessionName");
+  const sessionName = typeof rawName === "string" ? rawName.trim() : "";
+  if (!sessionName) {
+    return { success: false, error: "Session name is required" };
+  }
+
+  const capacity = parsePositiveInt(formData.get("capacity"));
+  if (!capacity) {
+    return { success: false, error: "Capacity must be a positive integer" };
+  }
+
+  const trainerId = parsePositiveInt(formData.get("trainerId"));
+  if (!trainerId) {
+    return { success: false, error: "Invalid trainer ID" };
+  }
+
+  const roomId = parsePositiveInt(formData.get("roomId"));
+  if (!roomId) {
+    return { success: false, error: "Invalid room ID" };
+  }
+
+  const dateResult = parseFutureSessionDate(formData);
+  if ("error" in dateResult) {
+    return { success: false, error: dateResult.error };
+  }
+
+  try {
+    const txResult = await prisma.$transaction(async (tx) => {
+      // Booking takes the same row lock, so the count below cannot go stale
+      const rows = await tx.$queryRaw<
+        Array<{ id: number }>
+      >`SELECT "id" FROM "class_session" WHERE "id" = ${sessionId} FOR UPDATE`;
+      if (!rows[0]) {
+        return { success: false, error: "Session not found" };
+      }
+
+      const trainer = await tx.trainer.findUnique({
+        where: { id: trainerId },
+        select: { id: true },
+      });
+      if (!trainer) {
+        return { success: false, error: "Trainer not found" };
+      }
+
+      const room = await tx.room.findUnique({
+        where: { id: roomId },
+        select: { capacity: true },
+      });
+      if (!room) {
+        return { success: false, error: "Room not found" };
+      }
+
+      if (capacity > room.capacity) {
+        return {
+          success: false,
+          error: `Session capacity (${capacity}) cannot exceed room capacity (${room.capacity})`,
+        };
+      }
+
+      const bookingCount = await tx.booking.count({
+        where: { classSessionId: sessionId },
+      });
+      if (capacity < bookingCount) {
+        return {
+          success: false,
+          error: `Capacity (${capacity}) cannot be less than existing bookings (${bookingCount})`,
+        };
+      }
+
+      await tx.classSession.update({
+        where: { id: sessionId },
+        data: {
+          name: sessionName,
+          capacity,
+          trainerId,
+          roomId,
+          dateTime: dateResult.date,
+        },
+      });
+
+      return { success: true };
+    });
+
+    if (!txResult.success) {
+      return txResult;
+    }
+
+    revalidatePath("/admin");
+    revalidatePath("/member");
+    revalidatePath("/trainer");
+    return { success: true };
+  } catch {
+    return { success: false, error: "Failed to update session" };
+  }
+}
+
+/*
+ * Deletes a class session and cancels all associated bookings in a transaction.
+ * Enforces admin authorization.
+ */
+export async function deleteSession(formData: FormData): Promise<ActionResult> {
+  const authError = await requireAdmin();
+  if (authError) return authError;
+
+  const sessionId = parsePositiveInt(formData.get("sessionId"));
+  if (!sessionId) {
+    return { success: false, error: "Invalid session ID" };
+  }
+
+  try {
+    const deleted = await prisma.$transaction(async (tx) => {
+      const rows = await tx.$queryRaw<
+        Array<{ id: number }>
+      >`SELECT "id" FROM "class_session" WHERE "id" = ${sessionId} FOR UPDATE`;
+      if (!rows[0]) {
+        return false;
+      }
+
+      // Booking.classSession does not cascade on delete in schema.prisma
+      await tx.booking.deleteMany({
+        where: { classSessionId: sessionId },
+      });
+      await tx.classSession.delete({
+        where: { id: sessionId },
+      });
+      return true;
+    });
+
+    if (!deleted) {
+      return { success: false, error: "Session not found" };
+    }
+
+    revalidatePath("/admin");
+    revalidatePath("/member");
+    revalidatePath("/trainer");
+    return { success: true };
+  } catch {
+    return { success: false, error: "Failed to delete session" };
+  }
+}
+
 /*
  * @param formData - The form data
  * @returns The organization id and role

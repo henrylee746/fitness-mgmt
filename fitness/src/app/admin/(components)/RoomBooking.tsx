@@ -2,7 +2,11 @@
 
 import { useMemo } from "react";
 import { createSessionColumns } from "./columns";
-import { ClassSessionWithRoomAndTrainer, Room } from "@/lib/types";
+import {
+  ClassSessionWithRoomAndTrainer,
+  Room,
+  TrainerSlim,
+} from "@/lib/types";
 import { DataTable } from "./data-table";
 import {
   Panel,
@@ -13,17 +17,22 @@ import {
 export const RoomBooking = ({
   sessions,
   rooms,
+  trainers,
 }: {
   sessions: ClassSessionWithRoomAndTrainer[];
   rooms: Room[];
+  trainers: TrainerSlim[];
 }) => {
-  const columns = useMemo(() => createSessionColumns(rooms), [rooms]);
+  const columns = useMemo(
+    () => createSessionColumns(rooms, trainers),
+    [rooms, trainers],
+  );
 
   return (
     <Panel id="room-booking">
       <PanelHeader
         title="Room schedule"
-        description="Assign studio rooms across upcoming class sessions"
+        description="Edit, move, or cancel upcoming class sessions"
         action={
           <span className="font-mono text-[12px] tabular-nums text-[var(--dash-text-muted)]">
             {sessions.length} {sessions.length === 1 ? "session" : "sessions"}
