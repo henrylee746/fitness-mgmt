@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import net from "node:net";
+import os from "node:os";
 import { spawn, execFileSync } from "node:child_process";
 import { createRequire } from "node:module";
 
@@ -242,6 +243,20 @@ async function killTrackedPid(pid) {
   return true;
 }
 
+// A real Postgres, not PGlite: PGlite multiplexes every connection onto one session, and
+// concurrent queries then receive each other's rows. PostgreSQL 17 matches production.
+const PG_PACKAGE = `@embedded-postgres/${process.platform}-${process.arch}`;
+const PG_VERSION = "17.12.0-beta.19";
+
+function ensurePostgres() {
+  const dir = path.join(os.homedir(), ".cache", "verify-fitness", `postgres-${PG_VERSION}`);
+  const bin = path.join(dir, "node_modules", PG_PACKAGE, "native", "bin");
+  if (!fs.existsSync(path.join(bin, "postgres"))) {
+    execFileSync("npm", ["install", "--silent", "--prefix", dir, `${PG_PACKAGE}@${PG_VERSION}`], { stdio: "inherit" });
+  }
+  return bin;
+}
+
 async function applySchemaAndTriggers(appDir, databaseUrl, childEnv) {
   const schemaPath = path.join(appDir, "prisma", "schema.prisma");
   const generatedClient = path.join(appDir, "generated", "prisma", "client.ts");
@@ -448,6 +463,24 @@ async function seedBaselineData(appDir, databaseUrl, baseUrl) {
   }
 }
 
+// Vercel installs from bun.lock. An `npm install` resolves the ranges afresh, and verifying
+// against those versions once passed a build that failed in production.
+function assertLockedDependencies(appDir) {
+  const lockPath = path.join(appDir, "bun.lock");
+  if (!fs.existsSync(lockPath)) return;
+  const lock = fs.readFileSync(lockPath, "utf8");
+  const pkg = JSON.parse(fs.readFileSync(path.join(appDir, "package.json"), "utf8"));
+  const drift = Object.keys({ ...pkg.dependencies, ...pkg.devDependencies }).flatMap((name) => {
+    const locked = lock.split(`\n    "${name}": ["${name}@`)[1]?.split('"')[0];
+    const manifest = path.join(appDir, "node_modules", name, "package.json");
+    const installed = fs.existsSync(manifest) ? JSON.parse(fs.readFileSync(manifest, "utf8")).version : "missing";
+    return locked && locked !== installed ? [`  ${name}: installed ${installed}, bun.lock ${locked}`] : [];
+  });
+  if (drift.length) {
+    throw new Error(`node_modules does not match bun.lock:\n${drift.join("\n")}\nRun: cd ${appDir} && bun install --frozen-lockfile`);
+  }
+}
+
 export async function launchStack(opts) {
   const runId = opts.runId || `run-${Date.now()}`;
   const appDir = path.resolve(opts.appDir || path.join(process.cwd(), "fitness"));
@@ -458,13 +491,14 @@ export async function launchStack(opts) {
     throw new Error(`Run "${runId}" already has state at ${statePathFor(runId)}. Clean it up or choose another --run-id.`);
   }
   assertAppDirIsolated(appDir, runId);
+  assertLockedDependencies(appDir);
 
   const port = opts.port ? Number(opts.port) : await getFreePort();
   const cdpPort = opts.cdpPort ? Number(opts.cdpPort) : await getFreePort();
   let dbPort = opts.dbPort ? Number(opts.dbPort) : await getFreePort();
 
   let databaseUrl = opts.databaseUrl;
-  let pglitePid = null;
+  let postgresPid = null;
 
   if (databaseUrl) {
     if (!isLocalDatabaseUrl(databaseUrl) && !opts.allowRemoteDb) {
@@ -491,24 +525,27 @@ export async function launchStack(opts) {
     NODE_ENV: "development",
   });
 
-  const pgliteLog = path.join(scratchDir, "pglite.log");
+  const pgLog = path.join(scratchDir, "postgres.log");
   const nextLog = path.join(scratchDir, "next.log");
   const chromeLog = path.join(scratchDir, "chrome.log");
   const chromeProfile = path.join(scratchDir, "chrome-profile");
-  const pids = { pglite: null, next: null, chrome: null };
+  const pids = { postgres: null, next: null, chrome: null };
 
   try {
     if (!opts.databaseUrl) {
-      const localPgliteBin = path.join(appDir, "node_modules", ".bin", "pglite-server");
-      const cmd = fs.existsSync(localPgliteBin) ? process.execPath : "npx";
-      const args = fs.existsSync(localPgliteBin)
-        ? [localPgliteBin, "-d", "memory://", "-p", String(dbPort), "-m", "30"]
-        : ["--yes", "-p", "@electric-sql/pglite-socket", "pglite-server", "-d", "memory://", "-p", String(dbPort), "-m", "30"];
-      pids.pglite = spawnDetachedLogged(cmd, args, { cwd: appDir, env: childEnv, logFile: pgliteLog });
-      pglitePid = pids.pglite;
+      const bin = ensurePostgres();
+      const dataDir = path.join(scratchDir, "pgdata");
+      execFileSync(path.join(bin, "initdb"), ["-D", dataDir, "-U", "postgres", "--auth=trust", "-E", "UTF8"], { stdio: "ignore" });
+      // -k "" turns off the Unix socket, whose path would exceed the OS limit under scratch dirs.
+      pids.postgres = spawnDetachedLogged(
+        path.join(bin, "postgres"),
+        ["-D", dataDir, "-h", "127.0.0.1", "-p", String(dbPort), "-k", "", "-c", "max_connections=60"],
+        { cwd: scratchDir, env: childEnv, logFile: pgLog },
+      );
+      postgresPid = pids.postgres;
       await waitUntil(
-        () => fs.existsSync(pgliteLog) && fs.readFileSync(pgliteLog, "utf8").includes("PGLiteSocketServer listening"),
-        { timeoutMs: 25000, label: `pglite-server on 127.0.0.1:${dbPort}` },
+        () => fs.existsSync(pgLog) && fs.readFileSync(pgLog, "utf8").includes("ready to accept connections"),
+        { timeoutMs: 25000, label: `Postgres on 127.0.0.1:${dbPort}` },
       );
     }
 
@@ -588,7 +625,7 @@ export async function launchStack(opts) {
       tz: opts.tz || null,
       scratchDir,
       evidenceDir,
-      logs: { pglite: pgliteLog, next: nextLog, chrome: chromeLog },
+      logs: { postgres: pgLog, next: nextLog, chrome: chromeLog },
       pids,
       seed,
       launchedAt: new Date().toISOString(),
@@ -598,7 +635,7 @@ export async function launchStack(opts) {
   } catch (err) {
     await killTrackedPid(pids.chrome);
     await killTrackedPid(pids.next);
-    await killTrackedPid(pglitePid);
+    await killTrackedPid(postgresPid);
     fs.rmSync(scratchDir, { recursive: true, force: true });
     throw err;
   }
@@ -609,7 +646,7 @@ export async function runDoctor(runId) {
   const checks = {};
 
   checks.pids = {
-    pglite: state.pids.pglite ? isPidAlive(state.pids.pglite) : "external",
+    postgres: state.pids.postgres ? isPidAlive(state.pids.postgres) : "external",
     next: isPidAlive(state.pids.next),
     chrome: isPidAlive(state.pids.chrome),
   };
@@ -651,7 +688,7 @@ export async function runDoctor(runId) {
   checks.cdpOk = cdpRes.ok;
 
   const healthy =
-    (checks.pids.pglite === true || checks.pids.pglite === "external") &&
+    (checks.pids.postgres === true || checks.pids.postgres === "external") &&
     checks.pids.next === true &&
     checks.pids.chrome === true &&
     checks.gitShaMatch &&
@@ -688,7 +725,7 @@ export async function cleanupStack(runId) {
   const killed = {
     chrome: await killTrackedPid(state.pids?.chrome),
     next: await killTrackedPid(state.pids?.next),
-    pglite: await killTrackedPid(state.pids?.pglite),
+    postgres: await killTrackedPid(state.pids?.postgres),
   };
 
   fs.rmSync(scratchDir, { recursive: true, force: true });

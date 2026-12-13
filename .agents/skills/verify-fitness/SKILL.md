@@ -1,17 +1,19 @@
 ---
 name: verify-fitness
-description: "Verify the fitness-mgmt Next.js web application and BetterAuth/REST API against an isolated local Postgres (PGlite) database and headless Chrome. Use after modifying UI routes, server actions, Prisma queries, auth hooks, or API handlers under fitness/."
+description: "Verify the fitness-mgmt Next.js web application and BetterAuth/REST API against an isolated local Postgres database and headless Chrome. Use after modifying UI routes, server actions, Prisma queries, auth hooks, or API handlers under fitness/."
 ---
 
 # Verify Fitness App
 
-Drive the `fitness-mgmt` Next.js application (`fitness/`) end-to-end as a real user across browser routes (`/`, `/signin`, `/signup`, `/onboarding`, `/member`, `/trainer`, `/admin`, `/account`, `/reset-password`) and authenticated HTTP routes (`/api/auth/*`, `/api/member/search`, `/api/trainer/search`), backed by a disposable loopback PostgreSQL instance (`pglite-server`).
+Drive the `fitness-mgmt` Next.js application (`fitness/`) end-to-end as a real user across browser routes (`/`, `/signin`, `/signup`, `/onboarding`, `/member`, `/trainer`, `/admin`, `/account`, `/reset-password`) and authenticated HTTP routes (`/api/auth/*`, `/api/member/search`, `/api/trainer/search`), backed by a disposable loopback PostgreSQL 17 server.
 
 All helper invocations below assume the repository root as current working directory and Node 22+ on `PATH` (use `/Users/henrlee/.local/share/node/node-v24.24.0-darwin-arm64/bin` if your default `node` is older).
 
 ## Launch
 
-Start an isolated `pglite-server` database, apply the current `prisma/schema.prisma`, start `next dev` on a free loopback port, wait for HTTP 200 on `/` and `/api/auth/get-session`, seed deterministic users/rooms/sessions/bookings/metrics via real `/api/auth/sign-up/email` + SQL fixtures, and launch headless Chrome with remote debugging:
+Install dependencies exactly as Vercel does, with `cd fitness && bun install --frozen-lockfile` (set any placeholder `DATABASE_URL` for the `prisma generate` postinstall). `launch` refuses to run when `node_modules` differs from `bun.lock`. A green `next dev` run is not a build check, so also run `bun run build` before calling a change verified.
+
+Start a disposable PostgreSQL 17 server (binaries are cached in `~/.cache/verify-fitness` on first run), apply the current `prisma/schema.prisma`, start `next dev` on a free loopback port, wait for HTTP 200 on `/` and `/api/auth/get-session`, seed deterministic users/rooms/sessions/bookings/metrics via real `/api/auth/sign-up/email` + SQL fixtures, and launch headless Chrome with remote debugging:
 
 ```bash
 .agents/skills/verify-fitness/scripts/verify-fitness launch --run-id verify-1 --app-dir ./fitness
@@ -23,14 +25,14 @@ Optional flags:
 - `--evidence-dir <dir>`: store proof outside `/tmp/verify-fitness-evidence/<run-id>`.
 - `--tz <IANA>`: pin headless Chrome's timezone (for example `Asia/Tokyo` or `Pacific/Auckland`).
 - `--no-seed`: start with empty schema tables (for onboarding or race-condition tests).
-- `--database-url <url>`: target an existing local PostgreSQL instance instead of starting `pglite-server` (non-loopback URLs are rejected unless `--allow-remote-db` is passed).
+- `--database-url <url>`: target an existing local PostgreSQL instance instead of starting one (non-loopback URLs are rejected unless `--allow-remote-db` is passed).
 
 Launch invariants:
 
-- **Ready means usable:** `launch` waits for `PGLiteSocketServer listening`, runs `prisma generate` when `prisma/schema.prisma` is newer than `generated/prisma/client.ts`, pushes schema + `"MemberInfo"` view + `check_session_capacity` triggers, waits for HTTP 200 on `/` and `/api/auth/get-session`, completes baseline seeding, and verifies Chrome CDP `/json/version`.
+- **Ready means usable:** `launch` waits for Postgres to accept connections, runs `prisma generate` when `prisma/schema.prisma` is newer than `generated/prisma/client.ts`, pushes schema + `"MemberInfo"` view + `check_session_capacity` triggers, waits for HTTP 200 on `/` and `/api/auth/get-session`, completes baseline seeding, and verifies Chrome CDP `/json/version`.
 - **Never reads `.env`:** `launch` explicitly overrides `DATABASE_URL`, `BETTER_AUTH_URL`, `NEXT_PUBLIC_BETTER_AUTH_URL`, `BETTER_AUTH_SECRET`, `RESEND_API_KEY`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, and `ALLOWED_SIGNUP_ROLES`.
 - **Single-driver isolation:** `launch` inspects active `/tmp/verify-fitness-*` runs and `<appDir>/.next/dev/lock` and refuses to double-drive an `--app-dir` that already has a live Next.js dev server. Use a separate git worktree for concurrent runs.
-- **Stand-in disclosure:** Default runs use in-memory `pglite-server` and `next dev` with stubbed Resend/Google OAuth env vars rather than remote Neon/Vercel Postgres or real SMTP/OAuth providers.
+- **Stand-in disclosure:** Default runs use a throwaway local Postgres and `next dev` with stubbed Resend/Google OAuth env vars rather than remote Neon/Vercel Postgres or real SMTP/OAuth providers.
 
 Seeded baseline accounts (password `Password123!` for all):
 
@@ -47,7 +49,7 @@ Run this read-only check before driving or whenever behavior looks stale:
 .agents/skills/verify-fitness/scripts/verify-fitness doctor --run-id verify-1
 ```
 
-`doctor` exits `0` only when all tracked PIDs (`pglite`, `next`, `chrome`) are alive, `<appDir>` `HEAD` matches the SHA captured at launch, PostgreSQL responds on `"Room"`, `"member"`, and the `"MemberInfo"` view, `/`, `/signin`, and `/api/auth/get-session` return HTTP `200`, and Chrome CDP `/json/version` succeeds.
+`doctor` exits `0` only when all tracked PIDs (`postgres`, `next`, `chrome`) are alive, `<appDir>` `HEAD` matches the SHA captured at launch, PostgreSQL responds on `"Room"`, `"member"`, and the `"MemberInfo"` view, `/`, `/signin`, and `/api/auth/get-session` return HTTP `200`, and Chrome CDP `/json/version` succeeds.
 
 ## Drive
 
@@ -87,6 +89,7 @@ Capture both an ARIA snapshot (which includes the accessibility tree, current UR
 
 Proof standards:
 
+- A change under `prisma/migrations/` is not verified by this harness, which pushes `schema.prisma` to an empty database. The Vercel build does not run migrations either, so apply them to production with `prisma migrate deploy` before the code that needs them is merged.
 - Drive real UI forms, buttons, and HTTP endpoints; do not mutate state solely through `db` and claim UI behavior works.
 - Capture both the action and persisted post-reload state (plus a `verify-fitness db` query confirming stored rows).
 - Check `/tmp/verify-fitness-<run-id>/next.log` and the snapshot's Chrome Console Log section for uncaught exceptions or React hydration errors.
