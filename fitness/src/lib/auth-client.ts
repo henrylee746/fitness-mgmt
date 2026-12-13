@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 import { createAuthClient } from "better-auth/react";
 import { nextCookies } from "better-auth/next-js";
 import { ac, member, trainer, admin } from "./permissions";
@@ -30,6 +30,26 @@ export function useSigningOut(): boolean {
   );
 }
 
+let sessionResolved = false;
+const sessionResolvedListeners = new Set<() => void>();
+
+function getSessionResolved(): boolean {
+  return sessionResolved;
+}
+
+function subscribeSessionResolved(listener: () => void): () => void {
+  sessionResolvedListeners.add(listener);
+  return () => {
+    sessionResolvedListeners.delete(listener);
+  };
+}
+
+function markSessionResolved(): void {
+  if (sessionResolved) return;
+  sessionResolved = true;
+  sessionResolvedListeners.forEach((listener) => listener());
+}
+
 export const authClient = createAuthClient({
   //NEXT_PUBLIC_BETTER_AUTH_URL should be used in prod
   baseURL: process.env.NEXT_PUBLIC_BETTER_AUTH_URL || "http://localhost:3000",
@@ -54,3 +74,39 @@ export const authClient = createAuthClient({
     },
   },
 });
+
+if (typeof window !== "undefined") {
+  const sessionAtom = authClient.$store?.atoms?.session;
+  if (sessionAtom) {
+    const initial = sessionAtom.get() as { isPending?: boolean } | undefined;
+    if (initial && !initial.isPending) {
+      sessionResolved = true;
+    }
+    sessionAtom.listen((value) => {
+      const next = value as { isPending?: boolean } | undefined;
+      if (next && !next.isPending) {
+        markSessionResolved();
+      }
+    });
+  }
+}
+
+export function useStableSession() {
+  const session = authClient.useSession();
+  const hasResolved = useSyncExternalStore(
+    subscribeSessionResolved,
+    getSessionResolved,
+    () => false,
+  );
+
+  useEffect(() => {
+    if (!session.isPending) {
+      markSessionResolved();
+    }
+  }, [session.isPending]);
+
+  return {
+    ...session,
+    isPending: !hasResolved && session.isPending,
+  };
+}

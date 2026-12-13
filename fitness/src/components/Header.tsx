@@ -19,6 +19,7 @@ import {
   getSigningOut,
   setSigningOut,
   useSigningOut,
+  useStableSession,
 } from "@/lib/auth-client";
 import { getActiveMemberRole } from "@/lib/actions";
 import { Loader } from "./ui/loader";
@@ -43,7 +44,7 @@ export const Header = () => {
     pathname === "/admin" ||
     pathname.startsWith("/admin/");
 
-  const { data: session, isPending } = authClient.useSession();
+  const { data: session, isPending } = useStableSession();
   const isSigningOut = useSigningOut();
   const userId = session?.user?.id;
   const [roleState, setRoleState] = useState<
