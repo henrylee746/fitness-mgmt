@@ -49,6 +49,7 @@ export const ResetPasswordForm = () => {
   });
 
   const onSubmit = async (data: z.infer<typeof formSchema>) => {
+    form.clearErrors();
     // BetterAuth appends ?token=<value> from the reset email link
     await authClient.resetPassword(
       { newPassword: data.password, token: token ?? undefined },
@@ -111,6 +112,11 @@ export const ResetPasswordForm = () => {
         onSubmit={form.handleSubmit(onSubmit)}
         noValidate
       >
+        {form.formState.errors.root?.serverError?.message && (
+          <p role="alert" className="text-xs text-destructive text-center">
+            {form.formState.errors.root.serverError.message}
+          </p>
+        )}
         <InputGroup>
           <InputGroupInput
             id="password"
@@ -150,7 +156,11 @@ export const ResetPasswordForm = () => {
             {form.formState.errors?.confirmPassword?.message}
           </p>
         )}
-        <Button type="submit" className="cursor-pointer max-w-fit mx-auto">
+        <Button
+          type="submit"
+          disabled={form.formState.isSubmitting}
+          className="cursor-pointer max-w-fit mx-auto"
+        >
           Reset Password {form.formState.isSubmitting ? <Loader /> : null}
         </Button>
       </form>

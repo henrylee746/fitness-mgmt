@@ -13,6 +13,7 @@ export type Member = {
   email: string;
   firstName: string;
   lastName: string;
+  role?: string;
   createdAt: Date;
   updatedAt: Date;
 };
@@ -42,7 +43,10 @@ export type HealthMetric = {
 export type Booking = {
   classSessionId: number;
   memberId: number;
-  classSession: ClassSession;
+  classSession: ClassSession & {
+    room?: Room;
+    trainer?: Trainer;
+  };
   id: number;
   createdAt: Date;
 };
@@ -65,6 +69,9 @@ export type Room = {
 export type ClassSessionWithRoomAndTrainer = ClassSession & {
   room: Room;
   trainer: Trainer;
+  _count?: {
+    bookings: number;
+  };
 };
 
 export type ClassSession = {

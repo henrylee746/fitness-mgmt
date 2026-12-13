@@ -1,29 +1,15 @@
 "use client";
 
 import { useState } from "react";
-import { IconCalendarEvent } from "@tabler/icons-react";
-import { ChevronDownIcon } from "lucide-react";
+import { ChevronDown } from "lucide-react";
 import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+  Panel,
+  PanelBody,
+  PanelHeader,
+} from "@/components/dashboard/DashboardPrimitives";
+import { formatSessionDateTime } from "@/components/dashboard/format";
 import { TrainerScheduleSession } from "@/lib/types";
 import { cn } from "@/lib/utils";
-
-function formatSessionDateTime(value: Date | string): string {
-  const date = new Date(value);
-  return (
-    date.toLocaleDateString("en-CA") +
-    " " +
-    date.toLocaleTimeString("en-CA", {
-      hour: "2-digit",
-      minute: "2-digit",
-    })
-  );
-}
 
 export const TrainerSchedule = ({
   sessions,
@@ -40,80 +26,99 @@ export const TrainerSchedule = ({
   };
 
   return (
-    <Card className="w-full xl:max-w-xl md:max-w-lg max-w-xs">
-      <CardHeader>
-        <CardTitle className="flex gap-2 items-center">
-          <span
-            style={{ fontFamily: "var(--font-display)" }}
-            className="font-black uppercase tracking-wide text-2xl leading-none"
-          >
-            My Schedule
+    <Panel id="my-schedule" className="h-full flex flex-col">
+      <PanelHeader
+        title="My schedule"
+        description="Select a session to view booked attendees"
+        action={
+          <span className="font-mono text-[12px] tabular-nums text-[var(--dash-text-muted)]">
+            {sessions.length} {sessions.length === 1 ? "session" : "sessions"}
           </span>
-          <IconCalendarEvent className="text-primary" />
-        </CardTitle>
-        <CardDescription className="text-xs tracking-wider uppercase">
-          Select a session to view booked attendees
-        </CardDescription>
-      </CardHeader>
-      <CardContent>
+        }
+      />
+      <PanelBody>
         {sessions.length === 0 ? (
-          <p className="text-sm text-muted-foreground">
+          <p className="text-[13px] text-[var(--dash-text-muted)] py-2">
             No upcoming sessions assigned to you.
           </p>
         ) : (
-          <ul className="flex flex-col gap-3">
+          <ul className="space-y-3">
             {sessions.map((session) => {
               const isExpanded = Boolean(expandedIds[session.id]);
+              const bookedCount = session.bookings.length;
               return (
                 <li
                   key={session.id}
-                  className="rounded-md border border-border overflow-hidden"
+                  className="rounded-[10px] border border-[var(--dash-hairline)] bg-[var(--dash-bg)] overflow-hidden"
                 >
                   <button
                     type="button"
                     onClick={() => toggleSession(session.id)}
                     aria-expanded={isExpanded}
-                    className="w-full text-left p-3 flex items-start justify-between gap-3 hover:bg-primary/5 transition-colors cursor-pointer"
+                    className="w-full text-left px-4 py-3 flex items-center justify-between gap-4 hover:bg-[var(--dash-raised)]/50 transition-colors duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--dash-accent)]"
                   >
-                    <div className="flex flex-col gap-1 min-w-0">
-                      <span className="font-semibold text-sm text-foreground">
+                    <div className="min-w-0">
+                      <p className="text-[14px] font-medium text-[var(--dash-text-primary)] truncate">
                         {session.name}
-                      </span>
-                      <span className="text-xs font-mono text-muted-foreground">
-                        {formatSessionDateTime(session.dateTime)} ·{" "}
-                        {session.room.name}
-                      </span>
+                      </p>
+                      <p className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[12px] text-[var(--dash-text-secondary)]">
+                        <span className="font-mono tabular-nums">
+                          {formatSessionDateTime(session.dateTime)}
+                        </span>
+                        <span
+                          aria-hidden="true"
+                          className="text-[var(--dash-text-muted)]"
+                        >
+                          ·
+                        </span>
+                        <span className="truncate">{session.room.name}</span>
+                      </p>
                     </div>
-                    <div className="flex items-center gap-2 shrink-0">
-                      <span className="text-xs font-mono font-semibold text-primary">
-                        {session.bookings.length} / {session.capacity} booked
-                      </span>
-                      <ChevronDownIcon
+                    <div className="flex items-center gap-3 shrink-0">
+                      <span
                         className={cn(
-                          "size-4 text-muted-foreground transition-transform",
+                          "text-[12px] font-mono font-medium tabular-nums",
+                          bookedCount > 0
+                            ? "text-[var(--dash-accent-ink)]"
+                            : "text-[var(--dash-text-muted)]",
+                        )}
+                      >
+                        {bookedCount} / {session.capacity} booked
+                      </span>
+                      <ChevronDown
+                        aria-hidden="true"
+                        strokeWidth={1.5}
+                        className={cn(
+                          "size-4 text-[var(--dash-text-muted)] transition-transform duration-150 ease-[cubic-bezier(0.22,1,0.36,1)]",
                           isExpanded && "rotate-180",
                         )}
                       />
                     </div>
                   </button>
-                  {isExpanded && (
-                    <div className="px-3 pb-3 pt-2 border-t border-border bg-primary/5">
-                      {session.bookings.length === 0 ? (
-                        <p className="text-xs text-muted-foreground">
+                  {isExpanded ? (
+                    <div className="px-4 py-3 border-t border-[var(--dash-hairline)] bg-[var(--dash-raised)]/40">
+                      {bookedCount === 0 ? (
+                        <p className="text-[12px] text-[var(--dash-text-muted)]">
                           No attendees booked yet
                         </p>
                       ) : (
-                        <ul className="flex flex-col gap-2">
+                        <ul className="divide-y divide-[var(--dash-hairline)]">
                           {session.bookings.map((booking) => (
                             <li
                               key={booking.id}
-                              className="border-l-2 border-primary/50 pl-3 py-0.5"
+                              className="py-2 first:pt-0 last:pb-0 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5"
                             >
-                              <p className="text-sm font-medium text-foreground">
-                                {booking.member.firstName}{" "}
-                                {booking.member.lastName}
-                              </p>
-                              <p className="text-xs font-mono text-muted-foreground break-all">
+                              <div className="flex items-center gap-2.5 min-w-0">
+                                <span
+                                  aria-hidden="true"
+                                  className="size-1.5 bg-[var(--dash-accent)] shrink-0"
+                                />
+                                <p className="text-[13px] font-medium text-[var(--dash-text-primary)] truncate">
+                                  {booking.member.firstName}{" "}
+                                  {booking.member.lastName}
+                                </p>
+                              </div>
+                              <p className="text-[12px] font-mono tabular-nums text-[var(--dash-text-muted)] break-all">
                                 {booking.member.email}
                               </p>
                             </li>
@@ -121,13 +126,13 @@ export const TrainerSchedule = ({
                         </ul>
                       )}
                     </div>
-                  )}
+                  ) : null}
                 </li>
               );
             })}
           </ul>
         )}
-      </CardContent>
-    </Card>
+      </PanelBody>
+    </Panel>
   );
 };
