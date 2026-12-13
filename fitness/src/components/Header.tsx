@@ -7,6 +7,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { authClient } from "@/lib/auth-client";
+import { useStableSession } from "@/hooks/useStableSession";
 import { useRouter, usePathname } from "next/navigation";
 import { toast } from "sonner";
 import { HeaderDock } from "./Dock";
@@ -20,8 +21,7 @@ import Image from "next/image";
 export const Header = () => {
   const router = useRouter();
   const pathname = usePathname();
-  //useSession triggers on window focus (or page refresh)
-  const { data: session, isPending } = authClient.useSession();
+  const { data: session, isPending } = useStableSession();
   const [role, setRole] = useState<string | undefined | null>(undefined);
   const [rolesLoading, setRolesLoading] = useState(false);
 

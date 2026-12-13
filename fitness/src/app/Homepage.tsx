@@ -10,6 +10,7 @@ import { MemberCards } from "@/components/marqueecards/MemberCards";
 import { TrainerCards } from "@/components/marqueecards/TrainerCards";
 import { AdminCards } from "@/components/marqueecards/AdminCards";
 import { authClient } from "@/lib/auth-client";
+import { useStableSession } from "@/hooks/useStableSession";
 import { toast } from "sonner";
 import { useTheme } from "next-themes";
 import Image from "next/image";
@@ -66,8 +67,7 @@ const UserPill = ({ user, text, selected, onClick, index }: userPillProps) => {
 
 export const Homepage = () => {
   const { resolvedTheme } = useTheme();
-  const isDark = resolvedTheme === "dark";
-  const { data: session, isPending } = authClient.useSession();
+  const { data: session, isPending } = useStableSession();
   const [isVisible, setIsVisible] = useState(false);
 
   /*
@@ -80,6 +80,7 @@ export const Homepage = () => {
     () => true,
     () => false,
   );
+  const isDark = isMounted && resolvedTheme === "dark";
 
   const [selectedPill, setSelectedPill] =
     useState<keyof typeof iconMap>("member");
@@ -107,14 +108,6 @@ export const Homepage = () => {
       },
     });
   };
-
-  if (!isMounted)
-    return (
-      <div className="flex justify-center gap-2 items-center w-full h-full mt-48 sm:mt-96">
-        <p className="text-muted-foreground">Loading..</p>
-        <Loader className="size-6" />
-      </div>
-    );
 
   return (
     <div className="relative w-full group overflow-hidden">
@@ -224,7 +217,7 @@ export const Homepage = () => {
               className={`transition-all duration-600 ease-out ${isVisible ? "opacity-100 translate-y-0" : "opacity-0 translate-y-6"}`}
               style={{ transitionDelay: "300ms" }}
             >
-              <div className="flex flex-col sm:flex-row items-center justify-center gap-3 sm:gap-4 mb-10 sm:mb-12">
+              <div className="flex flex-col sm:flex-row items-center justify-center gap-3 sm:gap-4 mb-10 sm:mb-12 min-h-[52px]">
                 {isPending || !isMounted ? (
                   <Loader />
                 ) : !session ? (
