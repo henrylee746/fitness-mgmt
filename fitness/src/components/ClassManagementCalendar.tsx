@@ -30,6 +30,8 @@ export const ClassManagementCalendar = ({
 }: ClassManagementCalendarProps) => {
   const [open, setOpen] = React.useState(false);
   const [date, setDate] = React.useState<Date | undefined>();
+  const startOfToday = new Date();
+  startOfToday.setHours(0, 0, 0, 0);
 
   return (
     <div className="grid grid-cols-2 gap-3">
@@ -77,6 +79,7 @@ export const ClassManagementCalendar = ({
               mode="single"
               selected={date}
               captionLayout="dropdown"
+              disabled={{ before: startOfToday }}
               onSelect={(value: Date | undefined) => {
                 setDate(value);
                 setOpen(false);

@@ -29,20 +29,31 @@ import {
   dashPrimaryBtn,
 } from "@/components/dashboard/DashboardPrimitives";
 
-const formSchema = z.object({
-  sessionName: z.string().min(1, { message: "Session name is required" }),
-  capacity: z
-    .number({ message: "Capacity is required" })
-    .min(1, { message: "Capacity is required" })
-    .max(20, {
-      message:
-        "Largest room capacity is 20. Enter a capacity of 20 or less.",
-    }),
-  trainer: z.string().min(1, { message: "Trainer is required" }),
-  date: z.string().min(1, { message: "Date is required" }),
-  time: z.string().min(1, { message: "Time is required" }),
-  roomId: z.string().min(1, { message: "Room is required" }),
-});
+const formSchema = z
+  .object({
+    sessionName: z.string().min(1, { message: "Session name is required" }),
+    capacity: z
+      .number({ message: "Capacity is required" })
+      .min(1, { message: "Capacity is required" })
+      .max(20, {
+        message: "Largest room capacity is 20. Enter a capacity of 20 or less.",
+      }),
+    trainer: z.string().min(1, { message: "Trainer is required" }),
+    date: z.string().min(1, { message: "Date is required" }),
+    time: z.string().min(1, { message: "Time is required" }),
+    roomId: z.string().min(1, { message: "Room is required" }),
+  })
+  .refine(
+    (data) => {
+      if (!data.date || !data.time) return true;
+      const datetime = new Date(`${data.date}T${data.time}`);
+      return !Number.isNaN(datetime.getTime()) && datetime > new Date();
+    },
+    {
+      message: "Session date and time must be in the future",
+      path: ["time"],
+    },
+  );
 
 type FormData = z.infer<typeof formSchema>;
 

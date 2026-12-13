@@ -355,17 +355,30 @@ export async function createSession(
   const trainerId = formData.get("trainer") as string;
   const roomId = formData.get("roomId") as string;
 
-  const date = formData.get("date") as string;
-  const time = formData.get("time") as string;
-  const dateTimeIso = formData.get("dateTimeIso") as string | null;
+  const rawDate = formData.get("date");
+  const rawTime = formData.get("time");
 
+  if (
+    typeof rawDate !== "string" ||
+    typeof rawTime !== "string" ||
+    !rawDate.trim() ||
+    !rawTime.trim()
+  ) {
+    return { success: false, error: "Invalid session date or time" };
+  }
+
+  // The browser sends the instant it computed from the admin's own zone
+  const dateTimeIso = formData.get("dateTimeIso");
   const datetime =
-    dateTimeIso && dateTimeIso.trim() !== ""
+    typeof dateTimeIso === "string" && dateTimeIso.trim()
       ? new Date(dateTimeIso)
-      : new Date(`${date}T${time}`);
+      : new Date(`${rawDate.trim()}T${rawTime.trim()}`);
 
   if (Number.isNaN(datetime.getTime())) {
     return { success: false, error: "Invalid session date or time" };
+  }
+  if (datetime <= new Date()) {
+    return { success: false, error: "Session date must be in the future" };
   }
 
   let room;
