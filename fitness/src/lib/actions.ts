@@ -150,6 +150,43 @@ export async function updateRole(
   }
 }
 
+const MAX_PG_INT = 2_147_483_647;
+
+async function requireAdmin(): Promise<{ success: false; error: string } | null> {
+  const session = await getSession();
+  if (!session?.user?.id) {
+    return { success: false, error: "Unauthorized" };
+  }
+
+  const role = await getActiveMemberRole();
+  if (role !== "admin") {
+    return { success: false, error: "Forbidden: admin access required" };
+  }
+
+  return null;
+}
+
+function parseSessionIds(
+  rawIds: FormDataEntryValue[],
+): { ids: number[] } | { error: string } {
+  const uniqueIds = new Set<number>();
+  for (const entry of rawIds) {
+    if (typeof entry !== "string") {
+      return { error: "Invalid session selection" };
+    }
+    const trimmed = entry.trim();
+    if (!/^\d+$/.test(trimmed)) {
+      return { error: "Invalid session selection" };
+    }
+    const id = Number(trimmed);
+    if (!Number.isSafeInteger(id) || id <= 0 || id > MAX_PG_INT) {
+      return { error: "Invalid session selection" };
+    }
+    uniqueIds.add(id);
+  }
+  return { ids: Array.from(uniqueIds) };
+}
+
 /*
  * @param formData - The form data
  * @returns The success or failure of the update
@@ -158,6 +195,11 @@ export async function updateRole(
 export async function updateSessionRoom(
   formData: FormData,
 ): Promise<{ success: boolean; error?: string }> {
+  const authError = await requireAdmin();
+  if (authError) {
+    return authError;
+  }
+
   const sessionId = formData.get("sessionId");
   const roomId = formData.get("roomId");
 
@@ -239,6 +281,11 @@ export async function updateSessionRoom(
 export async function createSession(
   formData: FormData,
 ): Promise<{ success: boolean; error?: string }> {
+  const authError = await requireAdmin();
+  if (authError) {
+    return authError;
+  }
+
   const sessionName = formData.get("sessionName") as string;
   const capacity = Number(formData.get("capacity"));
   const trainerId = formData.get("trainer") as string;
@@ -301,8 +348,18 @@ export async function createSession(
 export const registerMember = async (
   formData: FormData,
 ): Promise<{ organizationId: string; role: string }> => {
-  const userId = formData.get("userId") as string;
-  const email = formData.get("email") as string;
+  const session = await getSession();
+  if (!session?.user?.id) {
+    throw new Error("Unauthorized");
+  }
+
+  const submittedUserId = formData.get("userId") as string | null;
+  if (submittedUserId && submittedUserId !== session.user.id) {
+    throw new Error("Forbidden: user mismatch");
+  }
+
+  const userId = session.user.id;
+  const email = (formData.get("email") as string) || session.user.email;
   const firstName = formData.get("firstName") as string;
   const lastName = formData.get("lastName") as string;
   const requestedRole = (formData.get("role") as string)?.trim() ?? "";
@@ -365,11 +422,40 @@ export const registerMember = async (
 export const updateMember = async (
   formData: FormData,
 ): Promise<{ success: boolean; error?: string }> => {
-  const userId = formData.get("userId") as string;
-  const memberId = formData.get("memberId") as string;
-  const email = formData.get("email") as string | null;
-  const firstName = formData.get("firstName") as string | null;
-  const lastName = formData.get("lastName") as string | null;
+  const session = await getSession();
+  if (!session?.user?.id) {
+    return { success: false, error: "Unauthorized" };
+  }
+
+  const submittedUserId = formData.get("userId");
+  const submittedMemberId = formData.get("memberId");
+
+  const callerMember = await prisma.member.findUnique({
+    where: { userId: session.user.id },
+    select: { id: true, updatedAt: true },
+  });
+  if (!callerMember) {
+    return { success: false, error: "Member not found" };
+  }
+
+  if (
+    (submittedUserId && submittedUserId !== session.user.id) ||
+    (submittedMemberId && Number(submittedMemberId) !== callerMember.id)
+  ) {
+    return {
+      success: false,
+      error: "Forbidden: you can only update your own profile",
+    };
+  }
+
+  const rawEmail = formData.get("email");
+  const rawFirstName = formData.get("firstName");
+  const rawLastName = formData.get("lastName");
+  const email = typeof rawEmail === "string" ? rawEmail.trim() || null : null;
+  const firstName =
+    typeof rawFirstName === "string" ? rawFirstName.trim() || null : null;
+  const lastName =
+    typeof rawLastName === "string" ? rawLastName.trim() || null : null;
 
   const memberUpdateData: Record<string, unknown> = {};
   const userUpdateData: Record<string, unknown> = {};
@@ -378,25 +464,12 @@ export const updateMember = async (
     return { success: false, error: "No fields to update" };
 
   const COOLDOWN_SECONDS = 30;
-
-  //Finds most recent update for the member and grabs only the updatedAt field
-  const lastUpdate = await prisma.member.findFirst({
-    where: {
-      id: Number(memberId),
-    },
-    select: {
-      updatedAt: true,
-    },
-  });
-
-  if (lastUpdate) {
-    const secondsSince = (Date.now() - lastUpdate.updatedAt.getTime()) / 1000;
-    if (secondsSince < COOLDOWN_SECONDS) {
-      return {
-        success: false,
-        error: "You must wait 30 seconds between updating your profile",
-      };
-    }
+  const secondsSince = (Date.now() - callerMember.updatedAt.getTime()) / 1000;
+  if (secondsSince < COOLDOWN_SECONDS) {
+    return {
+      success: false,
+      error: "You must wait 30 seconds between updating your profile",
+    };
   }
 
   // Update Member fields
@@ -412,7 +485,7 @@ export const updateMember = async (
       if (firstName || lastName) {
         // Construct full name for User model using a consistent read
         const member = await tx.member.findUnique({
-          where: { userId },
+          where: { id: callerMember.id },
           select: { firstName: true, lastName: true },
         });
 
@@ -422,12 +495,12 @@ export const updateMember = async (
       }
 
       await tx.member.update({
-        where: { userId },
+        where: { id: callerMember.id },
         data: memberUpdateData,
       });
 
       await tx.user.update({
-        where: { id: userId },
+        where: { id: session.user.id },
         data: userUpdateData,
       });
     });
@@ -503,51 +576,128 @@ export const registerSessions = async (
   _prevState: { success: boolean; error?: string },
   formData: FormData,
 ): Promise<{ success: boolean; error?: string }> => {
-  const ids = formData.getAll("sessionIds") as string[];
-  const memberId = formData.get("memberId") as string;
+  const session = await getSession();
+  if (!session?.user?.id) {
+    return { success: false, error: "Unauthorized" };
+  }
+
+  const callerMember = await prisma.member.findUnique({
+    where: { userId: session.user.id },
+    select: { id: true },
+  });
+  if (!callerMember) {
+    return { success: false, error: "Member not found" };
+  }
+
+  const submittedMemberId = formData.get("memberId");
+  if (submittedMemberId && Number(submittedMemberId) !== callerMember.id) {
+    return {
+      success: false,
+      error: "Forbidden: you can only register sessions for yourself",
+    };
+  }
+
+  const rawSessionIds = formData.getAll("sessionIds");
+  if (rawSessionIds.length === 0) {
+    return { success: true };
+  }
+
+  const parsed = parseSessionIds(rawSessionIds);
+  if ("error" in parsed) {
+    return { success: false, error: parsed.error };
+  }
+  const parsedIds = parsed.ids;
 
   const COOLDOWN_SECONDS = 30;
 
-  const lastBooking = await prisma.booking.findFirst({
-    where: {
-      memberId: Number(memberId),
-    },
-    orderBy: {
-      createdAt: "desc",
-    },
-    select: {
-      createdAt: true,
-    },
-  });
-
-  if (lastBooking) {
-    const secondsSince = (Date.now() - lastBooking.createdAt.getTime()) / 1000;
-    if (secondsSince < COOLDOWN_SECONDS) {
-      return {
-        success: false,
-        error: "You must wait 30 seconds between booking sessions",
-      };
-    }
-  }
-
-  if (ids.length === 0) return { success: true };
   try {
-    await Promise.all(
-      ids.map((id) =>
-        prisma.booking.create({
+    const result = await prisma.$transaction(async (tx) => {
+      const lastBooking = await tx.booking.findFirst({
+        where: {
+          memberId: callerMember.id,
+        },
+        orderBy: {
+          createdAt: "desc",
+        },
+        select: {
+          createdAt: true,
+        },
+      });
+
+      if (lastBooking) {
+        const secondsSince =
+          (Date.now() - lastBooking.createdAt.getTime()) / 1000;
+        if (secondsSince < COOLDOWN_SECONDS) {
+          return {
+            success: false,
+            error: "You must wait 30 seconds between booking sessions",
+          };
+        }
+      }
+
+      const sessions = await tx.classSession.findMany({
+        where: { id: { in: parsedIds } },
+        include: { _count: { select: { bookings: true } } },
+      });
+
+      if (sessions.length !== parsedIds.length) {
+        return {
+          success: false,
+          error: "One or more selected sessions were not found",
+        };
+      }
+
+      const now = new Date();
+      for (const s of sessions) {
+        if (s.dateTime < now) {
+          return {
+            success: false,
+            error: "Cannot register for past sessions",
+          };
+        }
+        if (s._count.bookings >= s.capacity) {
+          return {
+            success: false,
+            error: `Session "${s.name}" is full`,
+          };
+        }
+      }
+
+      const existingBooking = await tx.booking.findFirst({
+        where: {
+          memberId: callerMember.id,
+          classSessionId: { in: parsedIds },
+        },
+        select: { id: true },
+      });
+      if (existingBooking) {
+        return {
+          success: false,
+          error: "You are already registered for one or more of these sessions",
+        };
+      }
+
+      for (const classSessionId of parsedIds) {
+        await tx.booking.create({
           data: {
-            memberId: Number(memberId),
-            classSessionId: Number(id),
+            memberId: callerMember.id,
+            classSessionId,
           },
-        }),
-      ),
-    );
-    revalidatePath("/member", "page");
-    return { success: true };
+        });
+      }
+
+      return { success: true };
+    });
+
+    if (result.success) {
+      revalidatePath("/member", "page");
+    }
+    return result;
   } catch (error: unknown) {
     if (
       error instanceof Error &&
-      error.message.toLowerCase().includes("unique constraint")
+      ((error as { code?: string }).code === "P2002" ||
+        error.message.toLowerCase().includes("unique constraint"))
     ) {
       return {
         success: false,
