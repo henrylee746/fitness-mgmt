@@ -1,23 +1,21 @@
 "use client";
-import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
-import { IconCalendarUser } from "@tabler/icons-react";
+
 import { DataTable } from "./data-table";
 import { sessionColumns } from "./columns";
 import {
-  MemberWithBookingsAndMetrics,
+  Booking,
   ClassSessionWithRoomAndTrainer,
+  MemberWithBookingsAndMetrics,
 } from "@/lib/types";
 import { registerSessions } from "@/lib/actions";
-import { useState, useActionState } from "react";
-import { Booking } from "@/lib/types";
+import { useActionState, useCallback, useState } from "react";
 import { Loader } from "@/components/ui/loader";
+import {
+  Panel,
+  PanelBody,
+  PanelHeader,
+  dashPrimaryBtn,
+} from "@/components/dashboard/DashboardPrimitives";
 
 export const GroupClass = ({
   sessions,
@@ -26,7 +24,6 @@ export const GroupClass = ({
   sessions: ClassSessionWithRoomAndTrainer[];
   member: MemberWithBookingsAndMetrics | null;
 }) => {
-  /*Filters only sessions that the member has not registered for yet*/
   const sessionIds = member
     ? member.bookings.map((booking: Booking) => booking.classSessionId)
     : [];
@@ -38,44 +35,56 @@ export const GroupClass = ({
     success: true,
   });
 
+  const handleSelectionChange = useCallback((selected: string[]) => {
+    setSelectedIds(selected);
+  }, []);
+
   return (
-    <Card className="w-full xl:max-w-2xl lg:max-w-lg md:max-w-md sm:max-w-md sm:max-w-sm max-w-xs">
-      <CardHeader>
-        <CardTitle className="flex gap-2 items-center">
-          <span
-            style={{ fontFamily: "var(--font-display)" }}
-            className="font-black uppercase tracking-wide text-2xl leading-none"
-          >
-            Group Class Registration
+    <Panel id="classes">
+      <PanelHeader
+        title="Available group classes"
+        description="Select one or more upcoming sessions to register"
+        action={
+          <span className="font-mono text-[12px] tabular-nums text-[var(--dash-text-muted)]">
+            {filteredSessions.length} open
           </span>
-          <IconCalendarUser className="text-primary" />
-        </CardTitle>
-        <CardDescription className="text-xs tracking-wider uppercase">
-          Register for upcoming group sessions here
-        </CardDescription>
-      </CardHeader>
-      <CardContent>
+        }
+      />
+      <PanelBody>
         <DataTable
           columns={sessionColumns}
           data={filteredSessions}
-          onSelectionChange={(selected: string[]) => setSelectedIds(selected)}
+          onSelectionChange={handleSelectionChange}
         />
         <form action={formAction}>
           {selectedIds.map((id) => (
             <input key={id} type="hidden" name="sessionIds" value={id} />
           ))}
-          <input type="hidden" name="memberId" value={String(member?.id)} />
-          {!state.success && state.error && (
-            <p className="text-xs text-red-500 mt-2">{state.error}</p>
-          )}
-          <Button
-            className="w-full mt-6 cursor-pointer rounded-none font-bold tracking-widest uppercase"
-            disabled={selectedIds.length === 0 || isPending}
-          >
-            {isPending ? <Loader /> : "Register"}
-          </Button>
+          <input type="hidden" name="memberId" value={String(member?.id ?? "")} />
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+            <div className="min-h-5">
+              {!state.success && state.error ? (
+                <p className="text-[13px] text-[var(--dash-negative)]">
+                  {state.error}
+                </p>
+              ) : (
+                <p className="font-mono text-[12px] tabular-nums text-[var(--dash-text-muted)]">
+                  {selectedIds.length === 0
+                    ? "Select classes above to book"
+                    : `${selectedIds.length} ${selectedIds.length === 1 ? "class" : "classes"} selected`}
+                </p>
+              )}
+            </div>
+            <button
+              type="submit"
+              className={dashPrimaryBtn}
+              disabled={selectedIds.length === 0 || isPending}
+            >
+              {isPending ? <Loader /> : "Register"}
+            </button>
+          </div>
         </form>
-      </CardContent>
-    </Card>
+      </PanelBody>
+    </Panel>
   );
 };
