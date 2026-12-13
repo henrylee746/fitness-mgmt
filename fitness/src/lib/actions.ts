@@ -438,6 +438,22 @@ export const updateMember = async (
   return { success: true };
 };
 
+const parseMetricInt = (value: FormDataEntryValue | null): number | null => {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  if (trimmed === "") return null;
+  const parsed = Number(trimmed);
+  if (
+    Number.isNaN(parsed) ||
+    !Number.isInteger(parsed) ||
+    parsed < 1 ||
+    parsed > 999
+  ) {
+    return null;
+  }
+  return parsed;
+};
+
 /*
  * @param formData - The form data
  * @returns Void
@@ -446,12 +462,40 @@ export const updateMember = async (
 export const updateMetrics = async (
   formData: FormData,
 ): Promise<{ success: boolean; error?: string }> => {
-  const memberId = formData.get("memberId");
-  const weight = formData.get("currWeight");
-  const weightGoal = formData.get("weightTarget");
+  const session = await getSession();
+  if (!session?.user?.id) {
+    return { success: false, error: "Unauthorized" };
+  }
 
-  if (!memberId || !weight || !weightGoal) {
-    return { success: false, error: "Missing required fields" };
+  const member = await prisma.member.findUnique({
+    where: { userId: session.user.id },
+    select: { id: true },
+  });
+  if (!member) {
+    return { success: false, error: "Member not found" };
+  }
+
+  const submittedMemberId = formData.get("memberId");
+  if (
+    submittedMemberId !== null &&
+    submittedMemberId !== "" &&
+    (typeof submittedMemberId !== "string" ||
+      Number(submittedMemberId) !== member.id)
+  ) {
+    return {
+      success: false,
+      error: "Forbidden: you can only update your own health metrics",
+    };
+  }
+
+  const weight = parseMetricInt(formData.get("currWeight"));
+  const weightGoal = parseMetricInt(formData.get("weightTarget"));
+  if (weight === null || weightGoal === null) {
+    return {
+      success: false,
+      error:
+        "Weight and weight target must be valid whole numbers between 1 and 999",
+    };
   }
 
   const COOLDOWN_SECONDS = 30;
@@ -459,7 +503,7 @@ export const updateMetrics = async (
   //Finds most recent metric for the member and grabs only the timestamp field
   const lastMetric = await prisma.healthMetric.findFirst({
     where: {
-      memberId: Number(memberId),
+      memberId: member.id,
     },
     orderBy: {
       timestamp: "desc",
@@ -482,9 +526,9 @@ export const updateMetrics = async (
   try {
     await prisma.healthMetric.create({
       data: {
-        weight: Number(weight),
-        weightGoal: Number(weightGoal),
-        memberId: Number(memberId),
+        weight,
+        weightGoal,
+        memberId: member.id,
       },
     });
     revalidatePath("/member", "page");
