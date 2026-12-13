@@ -1,5 +1,6 @@
 "use client";
 
+import React from "react";
 import {
   ColumnDef,
   SortingState,
@@ -18,7 +19,15 @@ import {
   TableRow,
 } from "@/components/ui/table";
 
-import React from "react";
+import {
+  dashTableCellClass,
+  dashTableContainerClass,
+  dashTableHeadClass,
+  dashTableHeadRowClass,
+  dashTableRowClass,
+} from "@/components/dashboard/DashboardPrimitives";
+
+const EMPTY_ROWS: never[] = [];
 
 interface DataTableProps<TData, TValue> {
   columns: ColumnDef<TData, TValue>[];
@@ -29,10 +38,12 @@ export function DataTable<TData, TValue>({
   columns,
   data,
 }: DataTableProps<TData, TValue>) {
+  "use no memo";
   const [sorting, setSorting] = React.useState<SortingState>([]);
+  const safeData = Array.isArray(data) ? data : (EMPTY_ROWS as TData[]);
 
   const table = useReactTable({
-    data,
+    data: safeData,
     columns,
     getCoreRowModel: getCoreRowModel(),
     getSortedRowModel: getSortedRowModel(),
@@ -43,13 +54,13 @@ export function DataTable<TData, TValue>({
   });
 
   return (
-    <div className="overflow-hidden rounded-md border">
+    <div className={dashTableContainerClass}>
       <Table>
         <TableHeader>
           {table.getHeaderGroups().map((headerGroup) => (
-            <TableRow key={headerGroup.id}>
+            <TableRow key={headerGroup.id} className={dashTableHeadRowClass}>
               {headerGroup.headers.map((header) => (
-                <TableHead key={header.id}>
+                <TableHead key={header.id} className={dashTableHeadClass}>
                   {header.isPlaceholder
                     ? null
                     : flexRender(
@@ -64,17 +75,20 @@ export function DataTable<TData, TValue>({
         <TableBody>
           {table.getRowModel().rows?.length ? (
             table.getRowModel().rows.map((row) => (
-              <TableRow key={row.id}>
+              <TableRow key={row.id} className={dashTableRowClass}>
                 {row.getVisibleCells().map((cell) => (
-                  <TableCell key={cell.id}>
+                  <TableCell key={cell.id} className={dashTableCellClass}>
                     {flexRender(cell.column.columnDef.cell, cell.getContext())}
                   </TableCell>
                 ))}
               </TableRow>
             ))
           ) : (
-            <TableRow>
-              <TableCell colSpan={columns.length} className="h-24 text-center">
+            <TableRow className="hover:bg-transparent">
+              <TableCell
+                colSpan={columns.length}
+                className="h-24 text-center text-[14px] text-[var(--dash-text-muted)]"
+              >
                 No members found.
               </TableCell>
             </TableRow>

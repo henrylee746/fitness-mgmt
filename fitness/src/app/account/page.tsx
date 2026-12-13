@@ -5,6 +5,7 @@ import { getSession } from "@/lib/actions";
 import { unauthorized } from "next/navigation";
 import { RoleSelect } from "./RoleSelect";
 import { DeleteAccount } from "./DeleteAccount";
+import { UpdateEmail } from "./UpdateEmail";
 
 export default async function Account() {
   const session = await getSession();
@@ -36,9 +37,12 @@ export default async function Account() {
           Manage your account settings and preferences.
         </p>
       </div>
-      <div className="flex flex-wrap gap-8 justify-center items-center mx-4 md:mx-0">
-        <AccountPage />
-        <div className="flex flex-col gap-8">
+      <div className="flex flex-wrap gap-8 justify-center items-start mx-4 md:mx-0">
+        <div className="flex flex-col gap-8 w-full max-w-xl">
+          <AccountPage />
+          <UpdateEmail />
+        </div>
+        <div className="flex flex-col gap-8 w-full max-w-xl">
           <RoleSelect userId={session.user.id} />
           <DeleteAccount />
         </div>

@@ -1,14 +1,11 @@
 "use client";
 
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
-import { IconUsers } from "@tabler/icons-react";
 import { AdminMemberSummary } from "@/lib/types";
+import {
+  Panel,
+  PanelBody,
+  PanelHeader,
+} from "@/components/dashboard/DashboardPrimitives";
 import { memberColumns } from "./members/columns";
 import { DataTable } from "./members/data-table";
 
@@ -18,24 +15,19 @@ export const MemberManagement = ({
   members: AdminMemberSummary[];
 }) => {
   return (
-    <Card className="w-full xl:max-w-3xl sm:max-w-xl max-w-xs">
-      <CardHeader>
-        <CardTitle className="flex gap-2 items-center">
-          <span
-            style={{ fontFamily: "var(--font-display)" }}
-            className="font-black uppercase tracking-wide text-2xl leading-none"
-          >
-            Members
+    <Panel id="member-management">
+      <PanelHeader
+        title="Members"
+        description="Organization members, roles, and booking counts"
+        action={
+          <span className="font-mono text-[12px] tabular-nums text-[var(--dash-text-muted)]">
+            {members.length} {members.length === 1 ? "member" : "members"}
           </span>
-          <IconUsers className="text-primary" />
-        </CardTitle>
-        <CardDescription className="text-xs tracking-wider uppercase">
-          View organization members, roles, and booking counts
-        </CardDescription>
-      </CardHeader>
-      <CardContent>
+        }
+      />
+      <PanelBody>
         <DataTable columns={memberColumns} data={members} />
-      </CardContent>
-    </Card>
+      </PanelBody>
+    </Panel>
   );
 };
