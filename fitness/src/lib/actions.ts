@@ -4,6 +4,7 @@ import prisma from "@/lib/prisma";
 import { auth } from "@/lib/auth";
 import { revalidatePath } from "next/cache";
 import { headers } from "next/headers";
+import crypto from "node:crypto";
 import {
   ClassSessionWithRoomAndTrainer,
   MemberWithBookingsAndMetrics,
@@ -322,18 +323,20 @@ export const registerMember = async (
   try {
     // Get or create a default organization for new members
     // In a multi-tenant application with multiple gyms, this would be passed from the signup form
-    let organization = await prisma.organization.findFirst({
+    let organization = await prisma.organization.findUnique({
       where: {
         slug: "fitnesspro-gym",
       },
     });
 
     if (!organization) {
-      // Create a default organization if none exists
-      organization = await prisma.organization.create({
-        data: {
-          id: `org_${Date.now()}`,
-          name: "Default Organization",
+      await prisma.$executeRaw`
+        INSERT INTO "organization" ("id", "name", "slug")
+        VALUES (${`org_${crypto.randomUUID()}`}, 'Default Organization', 'default-org')
+        ON CONFLICT ("slug") DO NOTHING
+      `;
+      organization = await prisma.organization.findUniqueOrThrow({
+        where: {
           slug: "default-org",
         },
       });
