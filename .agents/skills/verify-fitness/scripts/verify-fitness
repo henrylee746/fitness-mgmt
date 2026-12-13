@@ -1,0 +1,290 @@
+#!/usr/bin/env node
+import { parseArgs } from "node:util";
+import {
+  launchStack,
+  runDoctor,
+  runSql,
+  cleanupStack,
+  loadState,
+  SEED_USERS,
+} from "./lib/stack.mjs";
+import {
+  connectPage,
+  applyBrowserSettings,
+  gotoPath,
+  clickTarget,
+  fillTarget,
+  waitForCondition,
+  resetSession,
+  loginViaUi,
+  captureAriaSnapshot,
+  captureScreenshot,
+} from "./lib/cdp.mjs";
+
+function printHelp() {
+  console.log(`verify-fitness — isolated verification harness for the fitness app
+
+Usage:
+  verify-fitness launch --run-id <id> [--app-dir <path>] [--port <n>] [--db-port <n>] [--cdp-port <n>] [--evidence-dir <dir>] [--tz <IANA>] [--no-seed] [--database-url <url> [--allow-remote-db]]
+  verify-fitness doctor --run-id <id>
+  verify-fitness db --run-id <id> --sql <query>
+  verify-fitness api --run-id <id> --method <METHOD> --path </api/...> [--as <member|member2|trainer|admin|anon>] [--body <json>] [--ip <ip>]
+  verify-fitness cleanup --run-id <id>
+  verify-fitness browser <subcmd> --run-id <id> [options]
+
+Browser subcommands:
+  goto --path </route> [--viewport WxH] [--tz <IANA>]
+  login --role <member|member2|trainer|admin> [--email <email> --password <pw>]
+  reset-session
+  click [--role <role> --name <text> | --selector <css> | --text <text>] [--nth <n>]
+  fill [--role <role> --name <text> | --label <text> | --placeholder <text> | --selector <css>] --value <val>
+  press --key <key>
+  wait [--text <text> | --selector <css> | --url <substr>] [--timeout <ms>]
+  snapshot --path <file>
+  screenshot --path <file> [--full-page]
+  eval --expr <js>
+`);
+}
+
+function parseOpts(args, spec) {
+  return parseArgs({ args, options: spec, allowPositionals: true });
+}
+
+async function runApi(opts) {
+  const state = loadState(opts.runId);
+  const headers = {
+    "x-forwarded-for": opts.ip || "127.0.0.1",
+    "Origin": state.baseUrl,
+  };
+  if (opts.body !== undefined) headers["Content-Type"] = "application/json";
+
+  if (opts.as && opts.as !== "anon") {
+    const creds = SEED_USERS.find((u) => u.key === opts.as);
+    if (!creds) throw new Error(`Unknown --as role "${opts.as}"`);
+    const signInRes = await fetch(`${state.baseUrl}/api/auth/sign-in/email`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "Origin": state.baseUrl,
+        "x-forwarded-for": opts.ip || "127.0.0.19",
+      },
+      body: JSON.stringify({ email: creds.email, password: creds.password }),
+    });
+    if (!signInRes.ok) {
+      throw new Error(`Sign-in failed (${signInRes.status}): ${await signInRes.text()}`);
+    }
+    const cookies =
+      typeof signInRes.headers.getSetCookie === "function"
+        ? signInRes.headers.getSetCookie()
+        : [signInRes.headers.get("set-cookie")].filter(Boolean);
+    headers.cookie = cookies.map((c) => c.split(";")[0]).join("; ");
+  }
+
+  const url = `${state.baseUrl}${opts.path.startsWith("/") ? "" : "/"}${opts.path}`;
+  const res = await fetch(url, {
+    method: (opts.method || "GET").toUpperCase(),
+    headers,
+    body: opts.body,
+  });
+  const text = await res.text();
+  let parsedBody = text;
+  try {
+    parsedBody = JSON.parse(text);
+  } catch {}
+  return { status: res.status, url, body: parsedBody };
+}
+
+async function runBrowser(subcmd, args) {
+  const { values } = parseOpts(args, {
+    "run-id": { type: "string" },
+    path: { type: "string" },
+    viewport: { type: "string" },
+    tz: { type: "string" },
+    role: { type: "string" },
+    name: { type: "string" },
+    email: { type: "string" },
+    password: { type: "string" },
+    selector: { type: "string" },
+    text: { type: "string" },
+    label: { type: "string" },
+    placeholder: { type: "string" },
+    value: { type: "string" },
+    nth: { type: "string" },
+    key: { type: "string" },
+    url: { type: "string" },
+    timeout: { type: "string" },
+    "full-page": { type: "boolean" },
+    expr: { type: "string" },
+  });
+
+  const runId = values["run-id"];
+  if (!runId) throw new Error("--run-id is required");
+  const state = loadState(runId);
+  const cdp = await connectPage(state.cdpPort);
+  try {
+    if (subcmd !== "goto") {
+      await applyBrowserSettings(cdp, state, { viewport: values.viewport, tz: values.tz });
+    }
+    switch (subcmd) {
+      case "goto":
+        return { url: await gotoPath(cdp, state, { pathOrUrl: values.path || "/", viewport: values.viewport, tz: values.tz }) };
+      case "login":
+        return await loginViaUi(cdp, state, { role: values.role || "member", email: values.email, password: values.password });
+      case "reset-session":
+        await resetSession(cdp, state);
+        return { reset: true };
+      case "click":
+        return await clickTarget(cdp, {
+          role: values.role,
+          name: values.name,
+          selector: values.selector,
+          text: values.text,
+          nth: values.nth,
+        });
+      case "fill":
+        if (values.value === undefined) throw new Error("--value is required for fill");
+        return await fillTarget(
+          cdp,
+          {
+            role: values.role,
+            name: values.name,
+            label: values.label,
+            placeholder: values.placeholder,
+            selector: values.selector,
+          },
+          values.value,
+        );
+      case "press":
+        if (!values.key) throw new Error("--key is required for press");
+        await cdp.send("Input.dispatchKeyEvent", { type: "keyDown", key: values.key });
+        await cdp.send("Input.dispatchKeyEvent", { type: "keyUp", key: values.key });
+        return { pressed: values.key };
+      case "wait":
+        return {
+          waited: await waitForCondition(cdp, {
+            text: values.text,
+            selector: values.selector,
+            url: values.url,
+            timeout: values.timeout,
+          }),
+        };
+      case "snapshot":
+        if (!values.path) throw new Error("--path is required for snapshot");
+        return await captureAriaSnapshot(cdp, state, values.path);
+      case "screenshot":
+        if (!values.path) throw new Error("--path is required for screenshot");
+        return await captureScreenshot(cdp, values.path, Boolean(values["full-page"]));
+      case "eval":
+        if (!values.expr) throw new Error("--expr is required for eval");
+        return { value: await cdp.evaluate(values.expr) };
+      default:
+        throw new Error(`Unknown browser subcommand: ${subcmd}`);
+    }
+  } finally {
+    cdp.close();
+  }
+}
+
+async function main() {
+  const [cmd, ...rest] = process.argv.slice(2);
+  if (!cmd || cmd === "--help" || cmd === "-h") {
+    printHelp();
+    return;
+  }
+
+  if (cmd === "launch") {
+    const { values } = parseOpts(rest, {
+      "run-id": { type: "string" },
+      "app-dir": { type: "string" },
+      port: { type: "string" },
+      "db-port": { type: "string" },
+      "cdp-port": { type: "string" },
+      "evidence-dir": { type: "string" },
+      "database-url": { type: "string" },
+      "allow-remote-db": { type: "boolean" },
+      "no-seed": { type: "boolean" },
+      tz: { type: "string" },
+    });
+    const state = await launchStack({
+      runId: values["run-id"],
+      appDir: values["app-dir"],
+      port: values.port,
+      dbPort: values["db-port"],
+      cdpPort: values["cdp-port"],
+      evidenceDir: values["evidence-dir"],
+      databaseUrl: values["database-url"],
+      allowRemoteDb: Boolean(values["allow-remote-db"]),
+      noSeed: Boolean(values["no-seed"]),
+      tz: values.tz,
+    });
+    console.log(JSON.stringify(state, null, 2));
+    return;
+  }
+
+  if (cmd === "doctor") {
+    const { values } = parseOpts(rest, { "run-id": { type: "string" } });
+    if (!values["run-id"]) throw new Error("--run-id is required");
+    const report = await runDoctor(values["run-id"]);
+    console.log(JSON.stringify(report, null, 2));
+    if (!report.healthy) process.exit(1);
+    return;
+  }
+
+  if (cmd === "db") {
+    const { values } = parseOpts(rest, {
+      "run-id": { type: "string" },
+      sql: { type: "string" },
+    });
+    if (!values["run-id"] || !values.sql) throw new Error("--run-id and --sql are required");
+    console.log(JSON.stringify(await runSql(values["run-id"], values.sql), null, 2));
+    return;
+  }
+
+  if (cmd === "api") {
+    const { values } = parseOpts(rest, {
+      "run-id": { type: "string" },
+      method: { type: "string" },
+      path: { type: "string" },
+      body: { type: "string" },
+      as: { type: "string" },
+      ip: { type: "string" },
+    });
+    if (!values["run-id"] || !values.path) throw new Error("--run-id and --path are required");
+    console.log(
+      JSON.stringify(
+        await runApi({
+          runId: values["run-id"],
+          method: values.method,
+          path: values.path,
+          body: values.body,
+          as: values.as,
+          ip: values.ip,
+        }),
+        null,
+        2,
+      ),
+    );
+    return;
+  }
+
+  if (cmd === "cleanup") {
+    const { values } = parseOpts(rest, { "run-id": { type: "string" } });
+    if (!values["run-id"]) throw new Error("--run-id is required");
+    console.log(JSON.stringify(await cleanupStack(values["run-id"]), null, 2));
+    return;
+  }
+
+  if (cmd === "browser") {
+    const [subcmd, ...subRest] = rest;
+    if (!subcmd) throw new Error("browser subcommand is required");
+    console.log(JSON.stringify(await runBrowser(subcmd, subRest), null, 2));
+    return;
+  }
+
+  throw new Error(`Unknown command: ${cmd}`);
+}
+
+main().catch((err) => {
+  console.error(err.stack || err.message || String(err));
+  process.exit(1);
+});
