@@ -22,32 +22,59 @@ export const Header = () => {
   const pathname = usePathname();
   //useSession triggers on window focus (or page refresh)
   const { data: session, isPending } = authClient.useSession();
-  const [role, setRole] = useState<string | undefined | null>(undefined);
-  const [rolesLoading, setRolesLoading] = useState(false);
+  const [roleState, setRoleState] = useState<
+    { sessionKey: string; role: string | null } | undefined
+  >(undefined);
+
+  const sessionKey = session
+    ? (session.session?.id ?? session.user.id)
+    : undefined;
+  const activeRole =
+    sessionKey && roleState?.sessionKey === sessionKey
+      ? roleState.role
+      : undefined;
+  const isRolesLoading = Boolean(
+    sessionKey && roleState?.sessionKey !== sessionKey,
+  );
 
   useEffect(() => {
+    if (!session) {
+      return;
+    }
+
+    const currentSessionKey = session.session?.id ?? session.user.id;
+    let cancelled = false;
+
     const fetchRole = async () => {
       try {
-        if (role === undefined) {
-          setRolesLoading(true);
+        const fetchedRole = await getActiveMemberRole();
+        if (!cancelled) {
+          setRoleState({ sessionKey: currentSessionKey, role: fetchedRole });
         }
-        const activeRole = await getActiveMemberRole();
-        setRole(activeRole);
       } catch {
-        toast.error(`Failed to fetch role: Unknown error`);
-      } finally {
-        setRolesLoading(false);
+        if (!cancelled) {
+          toast.error(`Failed to fetch role: Unknown error`);
+          setRoleState((prev) =>
+            prev?.sessionKey === currentSessionKey
+              ? prev
+              : { sessionKey: currentSessionKey, role: null },
+          );
+        }
       }
     };
-    if (session) {
-      fetchRole();
-    }
-  }, [session, pathname, role]);
+
+    void fetchRole();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [session, pathname]);
 
   const handleSignOut = async () => {
     await authClient.signOut({
       fetchOptions: {
         onSuccess: () => {
+          setRoleState(undefined);
           router.push("/");
           toast.success(`Signed out successfully`);
         },
@@ -61,12 +88,12 @@ export const Header = () => {
   return (
     <div className="bg-background/50 backdrop-blur-sm border-b border-border/50 flex flex-col sm:flex-row px-4 py-4 flex-wrap items-center justify-between gap-4 text-base font-medium">
       <HeaderDock
-        role={role}
+        role={activeRole}
         session={session?.user ?? undefined}
-        rolesLoading={rolesLoading}
+        rolesLoading={isRolesLoading}
       />
       <div className="flex flex-col sm:flex-row gap-2 items-center">
-        {rolesLoading && session ? (
+        {isRolesLoading && session ? (
           <Loader />
         ) : !isPending && session ? (
           <DropdownMenu>
