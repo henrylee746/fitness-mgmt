@@ -4,6 +4,7 @@ import prisma from "@/lib/prisma";
 import { auth } from "@/lib/auth";
 import { revalidatePath } from "next/cache";
 import { headers } from "next/headers";
+import crypto from "node:crypto";
 import {
   ClassSessionWithRoomAndTrainer,
   MemberWithBookingsAndMetrics,
@@ -145,16 +146,30 @@ export async function getMember(
       include: {
         metrics: {
           orderBy: { timestamp: "desc" },
-          take: 1,
+          take: 30,
         },
         bookings: {
           include: {
-            classSession: true,
+            classSession: {
+              include: {
+                room: true,
+                trainer: true,
+              },
+            },
+          },
+          orderBy: {
+            classSession: {
+              dateTime: "asc",
+            },
           },
         },
       },
     });
-    return member;
+    if (!member) return null;
+    return {
+      ...member,
+      metrics: [...member.metrics].reverse(),
+    };
   } catch {
     throw new Error("Failed to get member");
   }
@@ -172,9 +187,15 @@ export async function getSessions(): Promise<ClassSessionWithRoomAndTrainer[]> {
           gte: new Date(),
         },
       },
+      orderBy: {
+        dateTime: "asc",
+      },
       include: {
         room: true,
         trainer: true,
+        _count: {
+          select: { bookings: true },
+        },
       },
     });
     return sessions;
@@ -387,18 +408,20 @@ export const registerMember = async (
   try {
     // Get or create a default organization for new members
     // In a multi-tenant application with multiple gyms, this would be passed from the signup form
-    let organization = await prisma.organization.findFirst({
+    let organization = await prisma.organization.findUnique({
       where: {
         slug: "fitnesspro-gym",
       },
     });
 
     if (!organization) {
-      // Create a default organization if none exists
-      organization = await prisma.organization.create({
-        data: {
-          id: `org_${Date.now()}`,
-          name: "Default Organization",
+      await prisma.$executeRaw`
+        INSERT INTO "organization" ("id", "name", "slug")
+        VALUES (${`org_${crypto.randomUUID()}`}, 'Default Organization', 'default-org')
+        ON CONFLICT ("slug") DO NOTHING
+      `;
+      organization = await prisma.organization.findUniqueOrThrow({
+        where: {
           slug: "default-org",
         },
       });
@@ -511,6 +534,22 @@ export const updateMember = async (
   }
 };
 
+const parseMetricInt = (value: FormDataEntryValue | null): number | null => {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  if (trimmed === "") return null;
+  const parsed = Number(trimmed);
+  if (
+    Number.isNaN(parsed) ||
+    !Number.isInteger(parsed) ||
+    parsed < 1 ||
+    parsed > 999
+  ) {
+    return null;
+  }
+  return parsed;
+};
+
 /*
  * @param formData - The form data
  * @returns Void
@@ -519,17 +558,40 @@ export const updateMember = async (
 export const updateMetrics = async (
   formData: FormData,
 ): Promise<{ success: boolean; error?: string }> => {
-  const memberId = formData.get("memberId");
-  const weight = formData.get("currWeight");
-  const weightGoal = formData.get("weightTarget");
-
-  if (!memberId || !weight || !weightGoal) {
-    return { success: false, error: "Missing required fields" };
+  const session = await getSession();
+  if (!session?.user?.id) {
+    return { success: false, error: "Unauthorized" };
   }
 
-  const parsedMemberId = Number(memberId);
-  if (!isValidPgInt4(parsedMemberId)) {
-    return { success: false, error: "Failed to create health metric" };
+  const member = await prisma.member.findUnique({
+    where: { userId: session.user.id },
+    select: { id: true },
+  });
+  if (!member) {
+    return { success: false, error: "Member not found" };
+  }
+
+  const submittedMemberId = formData.get("memberId");
+  if (
+    submittedMemberId !== null &&
+    submittedMemberId !== "" &&
+    (typeof submittedMemberId !== "string" ||
+      Number(submittedMemberId) !== member.id)
+  ) {
+    return {
+      success: false,
+      error: "Forbidden: you can only update your own health metrics",
+    };
+  }
+
+  const weight = parseMetricInt(formData.get("currWeight"));
+  const weightGoal = parseMetricInt(formData.get("weightTarget"));
+  if (weight === null || weightGoal === null) {
+    return {
+      success: false,
+      error:
+        "Weight and weight target must be valid whole numbers between 1 and 999",
+    };
   }
 
   try {
@@ -537,10 +599,10 @@ export const updateMetrics = async (
       const onCooldown = await acquireMemberActionCooldown(
         tx,
         ADVISORY_LOCK_KEYS.metrics,
-        parsedMemberId,
+        member.id,
         async () => {
           const lastMetric = await tx.healthMetric.findFirst({
-            where: { memberId: parsedMemberId },
+            where: { memberId: member.id },
             orderBy: { timestamp: "desc" },
             select: { timestamp: true },
           });
@@ -556,11 +618,7 @@ export const updateMetrics = async (
       }
 
       await tx.healthMetric.create({
-        data: {
-          weight: Number(weight),
-          weightGoal: Number(weightGoal),
-          memberId: parsedMemberId,
-        },
+        data: { weight, weightGoal, memberId: member.id },
       });
 
       return { success: true };

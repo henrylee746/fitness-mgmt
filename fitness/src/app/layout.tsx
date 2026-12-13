@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { Geist, Geist_Mono } from "next/font/google";
+import { Barlow_Condensed, Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 import { Header } from "@/components/Header";
 import { Toaster } from "@/components/ui/sonner";
@@ -16,9 +16,17 @@ const geistMono = Geist_Mono({
   subsets: ["latin"],
 });
 
+const barlowCondensed = Barlow_Condensed({
+  variable: "--font-display",
+  subsets: ["latin"],
+  weight: ["700", "800", "900"],
+  style: ["normal", "italic"],
+});
+
 export const metadata: Metadata = {
   title: "Fitness Management System by Henry Lee",
-  description: "Fitness Application Management System by Henry Lee",
+  description:
+    "Modern full-stack gym management platform for members, trainers, room scheduling, group classes, and health metrics.",
 };
 
 export default async function RootLayout({
@@ -29,7 +37,7 @@ export default async function RootLayout({
   return (
     <html lang="en" suppressHydrationWarning>
       <body
-        className={`${geistSans.variable} ${geistMono.variable}  overflow-x-hidden flex flex-col  font-sans antialiased`}
+        className={`${geistSans.variable} ${geistMono.variable} ${barlowCondensed.variable} overflow-x-clip flex min-h-screen flex-col font-sans antialiased`}
       >
         <ThemeProvider
           attribute="class"
@@ -38,7 +46,7 @@ export default async function RootLayout({
           disableTransitionOnChange
         >
           <Header />
-          <main className="flex-1 flex flex-col overflow-x-hidden">
+          <main className="flex-1 flex flex-col overflow-x-clip">
             {children}
             <SpeedInsights />
           </main>

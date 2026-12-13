@@ -3,11 +3,17 @@ export const dynamic = "force-dynamic";
 import prisma from "@/lib/prisma";
 import { RoomBooking } from "./(components)/RoomBooking";
 import { ClassManagement } from "./(components)/ClassManagement";
-import { SessionGuard } from "@/components/SessionGuard";
-import { getActiveMemberRole } from "@/lib/actions";
-import { getSession } from "@/lib/actions";
+import { MemberManagement } from "./(components)/MemberManagement";
+import {
+  getActiveMemberRole,
+  getRooms,
+  getSession,
+} from "@/lib/actions";
 import { forbidden, unauthorized } from "next/navigation";
-import { getRooms } from "@/lib/actions";
+import { DashboardShell } from "@/components/dashboard/DashboardShell";
+import { StatCard } from "@/components/dashboard/DashboardPrimitives";
+import { formatSessionDateTime } from "@/components/dashboard/format";
+import { AdminMemberSummary } from "@/lib/types";
 
 export default async function Admin() {
   const [session, role] = await Promise.all([
@@ -17,20 +23,24 @@ export default async function Admin() {
 
   if (!session) unauthorized();
 
-  //Redirect to forbidden.tsx if user is not an admin
   if (role !== "admin") forbidden();
 
-  const [sessions, trainers, rooms] = await Promise.all([
+  const [sessions, trainers, rooms, adminMember] = await Promise.all([
     prisma.classSession.findMany({
       where: {
         dateTime: {
           gte: new Date(),
         },
       },
+      orderBy: {
+        dateTime: "asc",
+      },
       include: {
-        //Joins with room and trainer tables
         room: true,
         trainer: true,
+        _count: {
+          select: { bookings: true },
+        },
       },
     }),
     prisma.trainer.findMany({
@@ -38,37 +48,102 @@ export default async function Admin() {
         id: true,
         name: true,
       },
+      orderBy: {
+        name: "asc",
+      },
     }),
     getRooms(),
+    prisma.member.findUnique({
+      where: { userId: session.user.id },
+      select: { organizationId: true },
+    }),
   ]);
 
+  const members: AdminMemberSummary[] = adminMember
+    ? await prisma.member.findMany({
+        where: { organizationId: adminMember.organizationId },
+        select: {
+          id: true,
+          firstName: true,
+          lastName: true,
+          email: true,
+          role: true,
+          createdAt: true,
+          _count: { select: { bookings: true } },
+        },
+        orderBy: { createdAt: "desc" },
+      })
+    : [];
+
+  const totalRoomCapacity = rooms.reduce((sum, r) => sum + r.capacity, 0);
+  const totalBooked = sessions.reduce(
+    (sum, s) => sum + (s._count?.bookings ?? 0),
+    0,
+  );
+  const totalSessionCapacity = sessions.reduce(
+    (sum, s) => sum + s.capacity,
+    0,
+  );
+  const utilizationPct =
+    totalSessionCapacity > 0
+      ? Math.round((totalBooked / totalSessionCapacity) * 100)
+      : 0;
+  const nextSession = sessions[0];
+
   return (
-    <>
-      <div className="my-6 text-center">
-        <div className="inline-flex items-center gap-3 justify-center mb-1">
-          <div className="h-px w-8 bg-primary/50" />
-          <span className="text-xs font-mono font-bold tracking-[0.2em] uppercase text-primary/70">
-            Admin
-          </span>
-          <div className="h-px w-8 bg-primary/50" />
-        </div>
-        <h1
-          className="font-black uppercase leading-none text-foreground"
-          style={{
-            fontFamily: "var(--font-display)",
-            fontSize: "clamp(2.2rem, 6vw, 4rem)",
-          }}
-        >
-          Admin Portal
-        </h1>
+    <DashboardShell
+      activeRoute="admin"
+      role={role}
+      user={session.user}
+      title="Admin schedule"
+      contextMeta={`${sessions.length} ${sessions.length === 1 ? "session" : "sessions"} across ${rooms.length} rooms`}
+      sectionLinks={[
+        { href: "#room-booking", label: "Room schedule" },
+        { href: "#create-session", label: "Schedule class" },
+        { href: "#member-management", label: "Members" },
+      ]}
+    >
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+        <StatCard
+          label="Scheduled sessions"
+          value={sessions.length}
+          detail={
+            nextSession
+              ? `Next ${formatSessionDateTime(nextSession.dateTime)}`
+              : "No upcoming sessions"
+          }
+          detailTone={nextSession ? "accent" : "muted"}
+        />
+        <StatCard
+          label="Studio rooms"
+          value={rooms.length}
+          detail={`${totalRoomCapacity} total max seats`}
+          detailTone="muted"
+        />
+        <StatCard
+          label="Trainers"
+          value={trainers.length}
+          detail="Available for assignment"
+          detailTone="muted"
+        />
+        <StatCard
+          label="Booked seats"
+          value={`${totalBooked} / ${totalSessionCapacity}`}
+          detail={`${utilizationPct}% booked`}
+          detailTone="muted"
+        />
       </div>
-      <div className="flex flex-wrap items-start justify-center font-sans gap-8 py-6 px-4">
-        <SessionGuard />
-        <div className="flex flex-col gap-8 justify-center items-center">
-          <RoomBooking sessions={sessions} />
+
+      <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_340px] gap-6 items-start">
+        <div className="min-w-0">
+          <RoomBooking sessions={sessions} rooms={rooms} />
         </div>
-        <ClassManagement trainers={trainers} rooms={rooms} />
+        <div className="min-w-0">
+          <ClassManagement trainers={trainers} rooms={rooms} />
+        </div>
       </div>
-    </>
+
+      <MemberManagement members={members} />
+    </DashboardShell>
   );
 }
