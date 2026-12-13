@@ -10,7 +10,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { Button } from "@/components/ui/button";
 import Link from "next/link";
 import { toast } from "sonner";
-import { authClient } from "@/lib/auth-client";
+import { authClient, useStableSession } from "@/lib/auth-client";
 import { Loader } from "@/components/ui/loader";
 import { EyeOffIcon, EyeIcon } from "lucide-react";
 import { useState, useSyncExternalStore } from "react";
@@ -34,7 +34,7 @@ const formSchema = z
 //BetterAuth will check old password, so we don't need to check it here
 
 export const AccountPage = () => {
-  const { data: session, isPending } = authClient.useSession();
+  const { data: session, isPending } = useStableSession();
 
   /*
    * @ param subscribe - A function to subscribe to the external store (not subscring to anything here, so return empty function)
