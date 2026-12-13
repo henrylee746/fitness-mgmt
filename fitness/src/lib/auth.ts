@@ -2,7 +2,7 @@ import { betterAuth } from "better-auth";
 import {
   createAuthMiddleware,
   APIError,
-  getAuthoritativeSessionFromCtx,
+  getSessionFromCtx,
 } from "better-auth/api";
 import { prismaAdapter } from "better-auth/adapters/prisma";
 // If your Prisma file is located elsewhere, you can change the path
@@ -251,7 +251,10 @@ export const auth = betterAuth({
         ctx.path === "/change-email" &&
         (!ctx.method || ctx.method === "POST")
       ) {
-        const session = await getAuthoritativeSessionFromCtx(ctx);
+        // Skip the 60s cookie cache so a revoked session cannot change email
+        const session = await getSessionFromCtx(ctx, {
+          disableCookieCache: true,
+        });
         if (session?.user?.id) {
           const credentialAccount = await prisma.account.findFirst({
             where: {
