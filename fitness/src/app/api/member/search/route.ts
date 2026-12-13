@@ -1,40 +1,49 @@
 import prisma from "@/lib/prisma";
-import { getSession } from "@/lib/actions";
-import { getActiveMemberRole } from "@/lib/actions";
+import { getSession, getActiveMemberRole } from "@/lib/actions";
+
+function jsonResponse(body: unknown, status = 200) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "Content-Type": "application/json" },
+  });
+}
+
 /*Member Search Functionality in Trainers tab*/
 export async function POST(req: Request) {
   try {
     const session = await getSession();
     if (!session) {
-      return new Response(JSON.stringify({ error: "Unauthorized" }), {
-        status: 401,
-        headers: { "Content-Type": "application/json" },
-      });
+      return jsonResponse({ error: "Unauthorized" }, 401);
     }
 
     const activeMemberRole = await getActiveMemberRole();
     if (activeMemberRole !== "trainer") {
-      return new Response(
-        JSON.stringify({
-          error: "You do not have the role of trainer to access this page.",
-        }),
-        {
-          status: 403,
-          headers: { "Content-Type": "application/json" },
-        },
+      return jsonResponse(
+        { error: "You do not have the role of trainer to access this page." },
+        403,
       );
     }
 
-    const { name } = await req.json(); // parse JSON from request body
-    if (!name) {
-      return new Response(JSON.stringify([]), {
-        status: 200,
-        headers: { "Content-Type": "application/json" },
-      });
+    const body = await req.json().catch(() => null);
+    if (!body || typeof body !== "object" || Array.isArray(body)) {
+      return jsonResponse({ error: "Invalid request body" }, 400);
+    }
+
+    const { name } = body as { name?: unknown };
+    if (name === undefined || name === null || name === "") {
+      return jsonResponse([], 200);
+    }
+    if (typeof name !== "string") {
+      return jsonResponse({ error: "Invalid member name" }, 400);
+    }
+
+    const trimmedName = name.trim();
+    if (!trimmedName) {
+      return jsonResponse([], 200);
     }
 
     //Regex to split name into first and last name if there is 1 or more spaces
-    const parts = name.trim().split(/\s+/);
+    const parts = trimmedName.split(/\s+/);
     const firstName = parts[0];
     const lastName = parts[1];
 
@@ -55,15 +64,9 @@ export async function POST(req: Request) {
           },
     });
 
-    return new Response(JSON.stringify(members), {
-      status: 200,
-      headers: { "Content-Type": "application/json" },
-    });
+    return jsonResponse(members, 200);
   } catch (err) {
     console.error(err);
-    return new Response(JSON.stringify({ error: "Failed to search members" }), {
-      status: 500,
-      headers: { "Content-Type": "application/json" },
-    });
+    return jsonResponse({ error: "Failed to search members" }, 500);
   }
 }
