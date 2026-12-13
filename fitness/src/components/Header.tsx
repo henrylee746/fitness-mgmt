@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { usePathname, useRouter } from "next/navigation";
@@ -14,7 +14,12 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { authClient } from "@/lib/auth-client";
+import {
+  authClient,
+  getSigningOut,
+  setSigningOut,
+  useSigningOut,
+} from "@/lib/auth-client";
 import { getActiveMemberRole } from "@/lib/actions";
 import { Loader } from "./ui/loader";
 
@@ -39,8 +44,13 @@ export const Header = () => {
     pathname.startsWith("/admin/");
 
   const { data: session, isPending } = authClient.useSession();
-  const [role, setRole] = useState<string | undefined | null>(undefined);
-  const [rolesLoading, setRolesLoading] = useState(false);
+  const isSigningOut = useSigningOut();
+  const userId = session?.user?.id;
+  const [roleState, setRoleState] = useState<
+    { userId: string; role: string | null } | undefined
+  >(undefined);
+  const signingOutRef = useRef(false);
+  const lastUserIdRef = useRef<string | undefined>(undefined);
   const [mobileOpen, setMobileOpen] = useState(false);
   const { resolvedTheme, setTheme } = useTheme();
   const mounted = useSyncExternalStore(
@@ -50,46 +60,89 @@ export const Header = () => {
   );
 
   useEffect(() => {
+    if (lastUserIdRef.current !== userId) {
+      lastUserIdRef.current = userId;
+      signingOutRef.current = false;
+      setSigningOut(false);
+    }
+
+    if (!userId) {
+      signingOutRef.current = false;
+      setSigningOut(false);
+      return;
+    }
+
+    if (signingOutRef.current || getSigningOut() || isDashboardRoute) {
+      return;
+    }
+
+    let cancelled = false;
+
     const fetchRole = async () => {
       try {
-        if (role === undefined) {
-          setRolesLoading(true);
-        }
         const activeRole = await getActiveMemberRole();
-        setRole(activeRole);
+        if (!cancelled && !signingOutRef.current && !getSigningOut()) {
+          setRoleState({ userId, role: activeRole });
+        }
       } catch {
-        toast.error("Failed to fetch role: Unknown error");
-      } finally {
-        setRolesLoading(false);
+        if (!cancelled && !signingOutRef.current && !getSigningOut()) {
+          toast.error("Failed to fetch role: Unknown error");
+          setRoleState((prev) =>
+            prev?.userId === userId ? prev : { userId, role: null },
+          );
+        }
       }
     };
-    if (session && !isDashboardRoute) {
-      fetchRole();
-    }
-  }, [session, pathname, role, isDashboardRoute]);
+
+    void fetchRole();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [userId, isDashboardRoute]);
 
   const handleSignOut = async () => {
-    await authClient.signOut({
-      fetchOptions: {
-        onSuccess: () => {
-          setMobileOpen(false);
-          router.push("/");
-          toast.success("Signed out successfully");
+    signingOutRef.current = true;
+    setSigningOut(true);
+    try {
+      await authClient.signOut({
+        fetchOptions: {
+          onSuccess: () => {
+            setRoleState(undefined);
+            setMobileOpen(false);
+            router.push("/");
+            toast.success("Signed out successfully");
+          },
+          onError: (error) => {
+            signingOutRef.current = false;
+            setSigningOut(false);
+            toast.error(`Failed to sign out: ${error.error.message}`);
+          },
         },
-        onError: (error) => {
-          toast.error(`Failed to sign out: ${error.error.message}`);
-        },
-      },
-    });
+      });
+    } catch {
+      signingOutRef.current = false;
+      setSigningOut(false);
+    }
   };
 
   if (isDashboardRoute) return null;
+
+  const activeSession = isSigningOut ? null : session;
+  const activeUserId = activeSession?.user?.id;
+  const role =
+    activeUserId && roleState?.userId === activeUserId
+      ? roleState.role
+      : undefined;
+  const rolesLoading = Boolean(
+    activeUserId && roleState?.userId !== activeUserId,
+  );
 
   const isAuthRoute = pathname === "/signin" || pathname === "/signup";
   const isDark = mounted && resolvedTheme === "dark";
   const normalizedRole = role?.toLowerCase() ?? null;
 
-  const navLinks: Array<{ href: string; label: string }> = session
+  const navLinks: Array<{ href: string; label: string }> = activeSession
     ? [
         { href: "/", label: "Home" },
         { href: "/member", label: "Member" },
@@ -151,9 +204,9 @@ export const Header = () => {
             )}
           </button>
 
-          {rolesLoading && session ? (
+          {rolesLoading && activeSession ? (
             <Loader />
-          ) : !isPending && session ? (
+          ) : !isPending && activeSession ? (
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <button
@@ -161,16 +214,16 @@ export const Header = () => {
                   aria-label="Account menu"
                   className="cursor-pointer size-8 rounded-[8px] border border-[var(--dash-hairline)] overflow-hidden flex items-center justify-center bg-[var(--dash-raised)] text-[var(--dash-text-primary)] text-[12px] font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--dash-accent)]"
                 >
-                  {session.user?.image ? (
+                  {activeSession.user?.image ? (
                     <Image
-                      src={session.user.image}
-                      alt={session.user?.name ?? "Account avatar"}
+                      src={activeSession.user.image}
+                      alt={activeSession.user?.name ?? "Account avatar"}
                       className="size-full object-cover"
                       width={32}
                       height={32}
                     />
                   ) : (
-                    getInitials(session.user?.name, session.user?.email)
+                    getInitials(activeSession.user?.name, activeSession.user?.email)
                   )}
                 </button>
               </DropdownMenuTrigger>
@@ -238,7 +291,7 @@ export const Header = () => {
               </Link>
             ))}
           </nav>
-          {!isPending && !session && !isAuthRoute ? (
+          {!isPending && !activeSession && !isAuthRoute ? (
             <div className="pt-3 border-t border-[var(--dash-hairline)] flex items-center gap-3">
               <Link
                 href="/signin"

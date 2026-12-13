@@ -18,7 +18,7 @@ import {
   User as UserIcon,
   X,
 } from "lucide-react";
-import { authClient } from "@/lib/auth-client";
+import { authClient, setSigningOut } from "@/lib/auth-client";
 import { SessionGuard } from "@/components/SessionGuard";
 import { cn } from "@/lib/utils";
 
@@ -109,17 +109,23 @@ export function DashboardShell({
   }
 
   const handleSignOut = async () => {
-    await authClient.signOut({
-      fetchOptions: {
-        onSuccess: () => {
-          router.push("/");
-          toast.success("Signed out successfully");
+    setSigningOut(true);
+    try {
+      await authClient.signOut({
+        fetchOptions: {
+          onSuccess: () => {
+            router.push("/");
+            toast.success("Signed out successfully");
+          },
+          onError: (error) => {
+            setSigningOut(false);
+            toast.error(`Failed to sign out: ${error.error.message}`);
+          },
         },
-        onError: (error) => {
-          toast.error(`Failed to sign out: ${error.error.message}`);
-        },
-      },
-    });
+      });
+    } catch {
+      setSigningOut(false);
+    }
   };
 
   const renderSidebarBody = (onNavigate?: () => void) => (

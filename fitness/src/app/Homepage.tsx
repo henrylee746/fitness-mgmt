@@ -2,7 +2,12 @@
 
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { authClient } from "@/lib/auth-client";
+import {
+  authClient,
+  getSigningOut,
+  setSigningOut,
+  useSigningOut,
+} from "@/lib/auth-client";
 import { getActiveMemberRole } from "@/lib/actions";
 import { HeroSection } from "@/components/landing/HeroSection";
 import { RoleShowcase } from "@/components/landing/RoleShowcase";
@@ -11,43 +16,61 @@ import { LandingFooter } from "@/components/landing/LandingFooter";
 
 export const Homepage = () => {
   const { data: session, isPending } = authClient.useSession();
-  const [role, setRole] = useState<string | null>(null);
+  const isSigningOut = useSigningOut();
+  const userId = session?.user?.id;
+  const [roleState, setRoleState] = useState<
+    { userId: string; role: string | null } | undefined
+  >(undefined);
 
   useEffect(() => {
+    if (!userId || getSigningOut()) {
+      return;
+    }
+
     let active = true;
     const loadRole = async () => {
-      if (!session) {
-        if (active) setRole(null);
-        return;
-      }
       try {
         const activeRole = await getActiveMemberRole();
-        if (active) setRole(activeRole ?? null);
+        if (active && !getSigningOut()) {
+          setRoleState({ userId, role: activeRole ?? null });
+        }
       } catch {
-        if (active) setRole(null);
+        if (active && !getSigningOut()) {
+          setRoleState({ userId, role: null });
+        }
       }
     };
-    loadRole();
+    void loadRole();
     return () => {
       active = false;
     };
-  }, [session]);
+  }, [userId]);
 
   const handleSignOut = async () => {
-    await authClient.signOut({
-      fetchOptions: {
-        onSuccess: () => {
-          setRole(null);
-          toast.success("Signed out successfully");
+    setSigningOut(true);
+    try {
+      await authClient.signOut({
+        fetchOptions: {
+          onSuccess: () => {
+            setRoleState(undefined);
+            toast.success("Signed out successfully");
+          },
+          onError: (error) => {
+            setSigningOut(false);
+            toast.error(`Failed to sign out: ${error.error.message}`);
+          },
         },
-        onError: (error) => {
-          toast.error(`Failed to sign out: ${error.error.message}`);
-        },
-      },
-    });
+      });
+    } catch {
+      setSigningOut(false);
+    }
   };
 
-  const isAuthenticated = Boolean(session);
+  const isAuthenticated = Boolean(session) && !isSigningOut;
+  const role =
+    isAuthenticated && userId && roleState?.userId === userId
+      ? roleState.role
+      : null;
 
   return (
     <div className="w-full bg-[var(--dash-bg)] text-[var(--dash-text-primary)]">
