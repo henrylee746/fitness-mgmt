@@ -203,3 +203,12 @@ model Invitation {
   @@index([email])
   @@map("invitation")
 }
+
+model RateLimit {
+  id          String @id
+  key         String @unique
+  count       Int
+  lastRequest BigInt
+
+  @@map("rateLimit")
+}

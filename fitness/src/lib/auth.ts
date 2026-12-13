@@ -1,10 +1,16 @@
 import { betterAuth } from "better-auth";
-import { createAuthMiddleware, APIError } from "better-auth/api";
+import {
+  createAuthMiddleware,
+  APIError,
+  getSessionFromCtx,
+} from "better-auth/api";
 import { prismaAdapter } from "better-auth/adapters/prisma";
 // If your Prisma file is located elsewhere, you can change the path
 import { PrismaClient } from "../../generated/prisma/client";
 import { PrismaPg } from "@prisma/adapter-pg";
+import type { ReactElement } from "react";
 import { Resend } from "resend";
+import { render } from "@react-email/components";
 import { EmailTemplate } from "@/components/emailtemplates/EmailTemplate";
 import { organization } from "better-auth/plugins";
 import { ac, member, trainer, admin } from "./permissions";
@@ -12,6 +18,37 @@ import { ResetPasswordTemplate } from "@/components/emailtemplates/ResetPassword
 import { DeleteAccountTemplate } from "@/components/emailtemplates/DeleteAccountTemplate";
 
 const resend = new Resend(process.env.RESEND_API_KEY);
+
+async function sendEmailSafe({
+  to,
+  subject,
+  react,
+}: {
+  to: string;
+  subject: string;
+  react: ReactElement;
+}): Promise<void> {
+  const from = `FitnessApp <${
+    process.env.NODE_ENV === "development"
+      ? "onboarding@resend.dev"
+      : "henry@fitnessmgmt.tech"
+  }>`;
+
+  try {
+    const html = await render(react);
+    const { error } = await resend.emails.send({
+      from,
+      to,
+      subject,
+      html,
+    });
+    if (error) {
+      console.error("Failed to send email:", error);
+    }
+  } catch (error) {
+    console.error("Failed to send email:", error);
+  }
+}
 
 const adapter = new PrismaPg({
   connectionString: process.env.DATABASE_URL,
@@ -40,6 +77,7 @@ export const auth = betterAuth({
   },
   rateLimit: {
     enabled: true,
+    storage: "database",
     max: 25, //25 requests per minute
     window: 60, //1 min,
     customRules: {
@@ -65,6 +103,10 @@ export const auth = betterAuth({
         window: 60,
       },
       "/change-password": {
+        max: 3,
+        window: 60,
+      },
+      "/change-email": {
         max: 3,
         window: 60,
       },
@@ -100,28 +142,21 @@ export const auth = betterAuth({
     updateAge: 60 * 60 * 24, // Extend session by 1 day
   },
   user: {
+    changeEmail: {
+      enabled: true,
+    },
     deleteUser: {
       enabled: true,
       sendDeleteAccountVerification: async ({ user, url }) => {
         const name = user.name.split(" ")[0];
-        resend.emails
-          .send({
-            from: `FitnessApp <${process.env.NODE_ENV === "development" ? "onboarding@resend.dev" : "henry@fitnessmgmt.tech"}>`,
-            to: user.email,
-            subject: "Delete your account",
-            react: DeleteAccountTemplate({
-              firstName: name,
-              deleteAccountUrl: url,
-            }),
-          })
-          .then(({ error }) => {
-            if (error) {
-              console.error(
-                "Failed to send delete account verification email:",
-                error,
-              );
-            }
-          });
+        await sendEmailSafe({
+          to: user.email,
+          subject: "Delete your account",
+          react: DeleteAccountTemplate({
+            firstName: name,
+            deleteAccountUrl: url,
+          }),
+        });
       },
     },
   },
@@ -131,21 +166,14 @@ export const auth = betterAuth({
     //Users must verify their email after signing up before logging in
     sendResetPassword: async ({ user, url }) => {
       const name = user.name.split(" ")[0];
-      resend.emails
-        .send({
-          from: `FitnessApp <${process.env.NODE_ENV === "development" ? "onboarding@resend.dev" : "henry@fitnessmgmt.tech"}>`,
-          to: user.email,
-          subject: "Reset your password",
-          react: ResetPasswordTemplate({
-            firstName: name,
-            resetPasswordUrl: url,
-          }),
-        })
-        .then(({ error }) => {
-          if (error) {
-            console.error("Failed to send reset password email:", error);
-          }
-        });
+      await sendEmailSafe({
+        to: user.email,
+        subject: "Reset your password",
+        react: ResetPasswordTemplate({
+          firstName: name,
+          resetPasswordUrl: url,
+        }),
+      });
     },
     resetPasswordTokenExpiresIn: 3600, // 1 hour
   },
@@ -153,23 +181,15 @@ export const auth = betterAuth({
     sendVerificationEmail: async ({ user, url }) => {
       const name = user.name.split(" ")[0];
 
-      // Don't await - prevents timing attacks and allows signup to complete even if email fails
       // Important: In dev mode, Resend only sends to your registered email address
-      resend.emails
-        .send({
-          from: `FitnessApp <${process.env.NODE_ENV === "development" ? "onboarding@resend.dev" : "henry@fitnessmgmt.tech"}>`,
-          to: user.email,
-          subject: "Verify your email address",
-          react: EmailTemplate({
-            firstName: name,
-            verificationUrl: url,
-          }),
-        })
-        .then(({ error }) => {
-          if (error) {
-            console.error("Failed to send verification email:", error);
-          }
-        });
+      await sendEmailSafe({
+        to: user.email,
+        subject: "Verify your email address",
+        react: EmailTemplate({
+          firstName: name,
+          verificationUrl: url,
+        }),
+      });
     },
     autoSignInAfterVerification: true,
     sendOnSignUp: true,
@@ -227,6 +247,30 @@ export const auth = betterAuth({
           }
         }
       }
+      if (
+        ctx.path === "/change-email" &&
+        (!ctx.method || ctx.method === "POST")
+      ) {
+        // Skip the 60s cookie cache so a revoked session cannot change email
+        const session = await getSessionFromCtx(ctx, {
+          disableCookieCache: true,
+        });
+        if (session?.user?.id) {
+          const credentialAccount = await prisma.account.findFirst({
+            where: {
+              userId: session.user.id,
+              providerId: "credential",
+            },
+            select: { id: true },
+          });
+          if (!credentialAccount) {
+            throw new APIError("FORBIDDEN", {
+              message:
+                "Email changes are only supported for email and password accounts.",
+            });
+          }
+        }
+      }
     }),
   },
   databaseHooks: {
@@ -238,6 +282,17 @@ export const auth = betterAuth({
     after the request is processed by BetterAuth and before/after something
     gets inserted into the database (can access the obj about to be inserted)
     */
+    user: {
+      update: {
+        after: async (user) => {
+          // Keep Member.email synchronized when a verified email change updates User.email
+          await prisma.member.updateMany({
+            where: { userId: user.id },
+            data: { email: user.email },
+          });
+        },
+      },
+    },
     session: {
       create: {
         before: async (session) => {

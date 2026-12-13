@@ -13,6 +13,7 @@ export type Member = {
   email: string;
   firstName: string;
   lastName: string;
+  role?: string;
   createdAt: Date;
   updatedAt: Date;
 };
@@ -42,7 +43,10 @@ export type HealthMetric = {
 export type Booking = {
   classSessionId: number;
   memberId: number;
-  classSession: ClassSession;
+  classSession: ClassSession & {
+    room?: Room;
+    trainer?: Trainer;
+  };
   id: number;
   createdAt: Date;
 };
@@ -70,12 +74,6 @@ export type ClassSessionWithRoomAndTrainer = ClassSession & {
   };
 };
 
-export type AdminClassSession = ClassSessionWithRoomAndTrainer & {
-  _count: {
-    bookings: number;
-  };
-};
-
 export type ClassSession = {
   capacity: number;
   dateTime: Date;
@@ -83,4 +81,32 @@ export type ClassSession = {
   name: string;
   roomId: number;
   trainerId: number;
+};
+
+export type AdminMemberSummary = {
+  id: number;
+  firstName: string;
+  lastName: string;
+  email: string;
+  role: string;
+  createdAt: Date;
+  _count: { bookings: number };
+};
+
+export type TrainerSessionAttendee = {
+  id: number;
+  firstName: string;
+  lastName: string;
+  email: string;
+};
+
+export type TrainerScheduleSession = ClassSession & {
+  room: Room;
+  bookings: {
+    id: number;
+    memberId: number;
+    classSessionId: number;
+    createdAt: Date;
+    member: TrainerSessionAttendee;
+  }[];
 };
