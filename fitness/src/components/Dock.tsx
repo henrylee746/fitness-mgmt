@@ -127,7 +127,7 @@ export const HeaderDock = ({
                   .map(
                     ([name, roles]) =>
                       role &&
-                      name.toLowerCase() === role.toLowerCase() && (
+                      name.toLowerCase().includes(role.toLowerCase()) && (
                         <DockIcon key={name}>
                           <Tooltip>
                             <TooltipTrigger asChild>

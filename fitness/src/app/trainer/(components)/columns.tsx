@@ -2,50 +2,54 @@
 
 import { ColumnDef } from "@tanstack/react-table";
 import { ClassSessionWithRoomAndTrainer } from "@/lib/types";
-import { TrainerSlim } from "@/lib/types";
+import { CapacityCell } from "@/components/dashboard/DashboardPrimitives";
+import { formatSessionDateTime } from "@/components/dashboard/format";
 
-//Session type with room and trainer relations joined together
-
-interface WithTrainer {
-  trainer: TrainerSlim;
-}
-
-export const sessionColumns: ColumnDef<
-  WithTrainer,
-  ClassSessionWithRoomAndTrainer
->[] = [
+export const sessionColumns: ColumnDef<ClassSessionWithRoomAndTrainer>[] = [
   {
     accessorKey: "name",
     header: "Session",
-  },
-  {
-    accessorKey: "capacity",
-    header: "Space",
+    cell: ({ row }) => (
+      <span className="font-medium text-[var(--dash-text-primary)]">
+        {row.getValue<string>("name")}
+      </span>
+    ),
   },
   {
     accessorKey: "trainer.name",
     header: "Trainer",
+    cell: ({ row }) => (
+      <span className="text-[var(--dash-text-secondary)]">
+        {row.original.trainer.name}
+      </span>
+    ),
   },
   {
     accessorKey: "room.name",
     header: "Room",
+    cell: ({ row }) => (
+      <span className="text-[var(--dash-text-secondary)]">
+        {row.original.room.name}
+      </span>
+    ),
+  },
+  {
+    accessorKey: "capacity",
+    header: "Seats",
+    cell: ({ row }) => (
+      <CapacityCell
+        booked={row.original._count?.bookings}
+        capacity={row.original.capacity}
+      />
+    ),
   },
   {
     accessorKey: "dateTime",
-    header: "Date",
-    cell: ({ row }) => {
-      const value = row.getValue<Date>("dateTime");
-
-      const date = new Date(value);
-      const formatted =
-        date.toLocaleDateString("en-CA") +
-        " " +
-        date.toLocaleTimeString("en-CA", {
-          hour: "2-digit",
-          minute: "2-digit",
-        });
-
-      return formatted;
-    },
+    header: "Date & time",
+    cell: ({ row }) => (
+      <span className="font-mono text-[12px] tabular-nums text-[var(--dash-text-secondary)]">
+        {formatSessionDateTime(row.getValue<Date>("dateTime"))}
+      </span>
+    ),
   },
 ];
