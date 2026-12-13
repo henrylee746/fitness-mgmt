@@ -1,5 +1,9 @@
 import { betterAuth } from "better-auth";
-import { createAuthMiddleware, APIError } from "better-auth/api";
+import {
+  createAuthMiddleware,
+  APIError,
+  getAuthoritativeSessionFromCtx,
+} from "better-auth/api";
 import { prismaAdapter } from "better-auth/adapters/prisma";
 // If your Prisma file is located elsewhere, you can change the path
 import { PrismaClient } from "../../generated/prisma/client";
@@ -102,6 +106,10 @@ export const auth = betterAuth({
         max: 3,
         window: 60,
       },
+      "/change-email": {
+        max: 3,
+        window: 60,
+      },
     },
   },
   //This links Google accounts to those who originally signed up with email and password
@@ -134,6 +142,9 @@ export const auth = betterAuth({
     updateAge: 60 * 60 * 24, // Extend session by 1 day
   },
   user: {
+    changeEmail: {
+      enabled: true,
+    },
     deleteUser: {
       enabled: true,
       sendDeleteAccountVerification: async ({ user, url }) => {
@@ -236,6 +247,27 @@ export const auth = betterAuth({
           }
         }
       }
+      if (
+        ctx.path === "/change-email" &&
+        (!ctx.method || ctx.method === "POST")
+      ) {
+        const session = await getAuthoritativeSessionFromCtx(ctx);
+        if (session?.user?.id) {
+          const credentialAccount = await prisma.account.findFirst({
+            where: {
+              userId: session.user.id,
+              providerId: "credential",
+            },
+            select: { id: true },
+          });
+          if (!credentialAccount) {
+            throw new APIError("FORBIDDEN", {
+              message:
+                "Email changes are only supported for email and password accounts.",
+            });
+          }
+        }
+      }
     }),
   },
   databaseHooks: {
@@ -247,6 +279,17 @@ export const auth = betterAuth({
     after the request is processed by BetterAuth and before/after something
     gets inserted into the database (can access the obj about to be inserted)
     */
+    user: {
+      update: {
+        after: async (user) => {
+          // Keep Member.email synchronized when a verified email change updates User.email
+          await prisma.member.updateMany({
+            where: { userId: user.id },
+            data: { email: user.email },
+          });
+        },
+      },
+    },
     session: {
       create: {
         before: async (session) => {
