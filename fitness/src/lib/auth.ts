@@ -1,5 +1,9 @@
 import { betterAuth } from "better-auth";
-import { createAuthMiddleware, APIError } from "better-auth/api";
+import {
+  createAuthMiddleware,
+  APIError,
+  getAuthoritativeSessionFromCtx,
+} from "better-auth/api";
 import { prismaAdapter } from "better-auth/adapters/prisma";
 // If your Prisma file is located elsewhere, you can change the path
 import { PrismaClient } from "../../generated/prisma/client";
@@ -239,6 +243,27 @@ export const auth = betterAuth({
             throw new APIError("BAD_REQUEST", {
               message:
                 "This email is linked to a Google account. Please sign in with Google.",
+            });
+          }
+        }
+      }
+      if (
+        ctx.path === "/change-email" &&
+        (!ctx.method || ctx.method === "POST")
+      ) {
+        const session = await getAuthoritativeSessionFromCtx(ctx);
+        if (session?.user?.id) {
+          const credentialAccount = await prisma.account.findFirst({
+            where: {
+              userId: session.user.id,
+              providerId: "credential",
+            },
+            select: { id: true },
+          });
+          if (!credentialAccount) {
+            throw new APIError("FORBIDDEN", {
+              message:
+                "Email changes are only supported for email and password accounts.",
             });
           }
         }
