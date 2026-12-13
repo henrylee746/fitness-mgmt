@@ -10,10 +10,23 @@ import {
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { IconZoomCheck } from "@tabler/icons-react";
-import React, { useState, useRef } from "react";
+import React, { useState, useRef, useEffect } from "react";
 import { MemberInfo } from "@/lib/types";
 import { toast } from "sonner";
 import { Loader } from "@/components/ui/loader";
+
+const getSearchErrorMessage = (data: unknown, status: number): string => {
+  if (
+    typeof data === "object" &&
+    data !== null &&
+    "error" in data &&
+    typeof data.error === "string" &&
+    data.error
+  ) {
+    return data.error;
+  }
+  return `Request failed (${status})`;
+};
 
 export const MemberSearch = () => {
   const [results, setResults] = useState<MemberInfo[]>([]);
@@ -22,6 +35,12 @@ export const MemberSearch = () => {
   const [loading, setLoading] = useState(false);
   const [cooldown, setCooldown] = useState(false);
   const cooldownTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (cooldownTimer.current) clearTimeout(cooldownTimer.current);
+    };
+  }, []);
 
   //async function for looking up member by name (calls /api/member/search)
   /*would normally use this as a server action 
@@ -38,7 +57,17 @@ export const MemberSearch = () => {
         },
       });
 
-      const data = await res.json();
+      const data: unknown = await res.json().catch(() => null);
+
+      if (!res.ok || !Array.isArray(data)) {
+        const message = !res.ok
+          ? getSearchErrorMessage(data, res.status)
+          : "Unexpected response format";
+        toast.error(`Failed to search members: ${message}`);
+        setResults([]);
+        setNotFound("");
+        return;
+      }
 
       if (data.length === 0) {
         setResults([]);
