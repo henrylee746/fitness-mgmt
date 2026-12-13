@@ -7,9 +7,9 @@ import {
   PanelBody,
   PanelHeader,
 } from "@/components/dashboard/DashboardPrimitives";
-import { formatSessionDateTime } from "@/components/dashboard/format";
 import { TrainerScheduleSession } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { LocalDate } from "@/components/dashboard/LocalDate";
 
 export const TrainerSchedule = ({
   sessions,
@@ -63,7 +63,10 @@ export const TrainerSchedule = ({
                       </p>
                       <p className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[12px] text-[var(--dash-text-secondary)]">
                         <span className="font-mono tabular-nums">
-                          {formatSessionDateTime(session.dateTime)}
+                          <LocalDate
+                            value={session.dateTime}
+                            format="dateTime"
+                          />
                         </span>
                         <span
                           aria-hidden="true"

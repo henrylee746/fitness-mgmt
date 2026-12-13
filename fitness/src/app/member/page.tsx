@@ -16,10 +16,7 @@ import {
 } from "@/lib/types";
 import { DashboardShell } from "@/components/dashboard/DashboardShell";
 import { StatCard, DetailTone } from "@/components/dashboard/DashboardPrimitives";
-import {
-  formatSessionDateTime,
-  formatShortDate,
-} from "@/components/dashboard/format";
+import { LocalDate } from "@/components/dashboard/LocalDate";
 
 async function GroupClassLoader({
   member,
@@ -65,9 +62,13 @@ export default async function Members() {
       ? latestMetric.weight - prevMetric.weight
       : null;
 
-  let weightDetail = latestMetric
-    ? `Updated ${formatShortDate(latestMetric.timestamp)}`
-    : "No weigh-ins logged";
+  let weightDetail: React.ReactNode = latestMetric ? (
+    <>
+      Updated <LocalDate value={latestMetric.timestamp} format="shortDate" />
+    </>
+  ) : (
+    "No weigh-ins logged"
+  );
   let weightTone: DetailTone = "muted";
 
   if (weightDelta !== null) {
@@ -136,7 +137,12 @@ export default async function Members() {
           value={upcomingBookings.length}
           detail={
             nextBooking
-              ? `Next ${formatSessionDateTime(nextBooking.classSession.dateTime)}`
+              ? (
+                  <>
+                    Next{" "}
+                    <LocalDate value={nextBooking.classSession.dateTime} format="dateTime" />
+                  </>
+                )
               : "No upcoming bookings"
           }
           detailTone={nextBooking ? "accent" : "muted"}

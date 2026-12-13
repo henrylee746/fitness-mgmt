@@ -3,7 +3,7 @@
 import { ColumnDef } from "@tanstack/react-table";
 import { ClassSessionWithRoomAndTrainer } from "@/lib/types";
 import { CapacityCell } from "@/components/dashboard/DashboardPrimitives";
-import { formatSessionDateTime } from "@/components/dashboard/format";
+import { LocalDate } from "@/components/dashboard/LocalDate";
 
 export const sessionColumns: ColumnDef<ClassSessionWithRoomAndTrainer>[] = [
   {
@@ -48,7 +48,7 @@ export const sessionColumns: ColumnDef<ClassSessionWithRoomAndTrainer>[] = [
     header: "Date & time",
     cell: ({ row }) => (
       <span className="font-mono text-[12px] tabular-nums text-[var(--dash-text-secondary)]">
-        {formatSessionDateTime(row.getValue<Date>("dateTime"))}
+        <LocalDate value={row.getValue<Date>("dateTime")} format="dateTime" />
       </span>
     ),
   },

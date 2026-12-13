@@ -46,7 +46,7 @@ export function StatCard({
   label: string;
   value: string | number;
   unit?: string;
-  detail: string;
+  detail: React.ReactNode;
   detailTone?: DetailTone;
   className?: string;
 }) {

@@ -6,8 +6,8 @@ import {
   Panel,
   PanelHeader,
 } from "@/components/dashboard/DashboardPrimitives";
-import { formatSessionDateTime } from "@/components/dashboard/format";
 import { cn } from "@/lib/utils";
+import { LocalDate } from "@/components/dashboard/LocalDate";
 
 export const MemberDashboard = ({
   member,
@@ -101,7 +101,10 @@ export const MemberDashboard = ({
                   </p>
                 </div>
                 <span className="font-mono text-[12px] tabular-nums text-[var(--dash-text-muted)] text-right whitespace-nowrap shrink-0 pt-0.5">
-                  {formatSessionDateTime(booking.classSession.dateTime)}
+                  <LocalDate
+                    value={booking.classSession.dateTime}
+                    format="dateTime"
+                  />
                 </span>
               </li>
             );

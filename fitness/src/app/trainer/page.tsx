@@ -9,7 +9,7 @@ import { TrainerScheduleSession } from "@/lib/types";
 import { forbidden, unauthorized } from "next/navigation";
 import { DashboardShell } from "@/components/dashboard/DashboardShell";
 import { StatCard } from "@/components/dashboard/DashboardPrimitives";
-import { formatSessionDateTime } from "@/components/dashboard/format";
+import { LocalDate } from "@/components/dashboard/LocalDate";
 
 export default async function Trainer() {
   const [session, role] = await Promise.all([
@@ -126,9 +126,14 @@ export default async function Trainer() {
           label="Upcoming sessions"
           value={sessions.length}
           detail={
-            nextSession
-              ? `Next ${formatSessionDateTime(nextSession.dateTime)}`
-              : "No upcoming classes"
+            nextSession ? (
+              <>
+                Next{" "}
+                <LocalDate value={nextSession.dateTime} format="dateTime" />
+              </>
+            ) : (
+              "No upcoming classes"
+            )
           }
           detailTone={nextSession ? "accent" : "muted"}
         />

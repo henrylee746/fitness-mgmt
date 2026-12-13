@@ -4,6 +4,7 @@ import { Column, ColumnDef } from "@tanstack/react-table";
 import { ArrowDown, ArrowUp, ArrowUpDown } from "lucide-react";
 import { AdminMemberSummary } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { LocalDate } from "@/components/dashboard/LocalDate";
 
 function SortableHeader({
   column,
@@ -93,11 +94,9 @@ export const memberColumns: ColumnDef<AdminMemberSummary>[] = [
     accessorKey: "createdAt",
     header: ({ column }) => <SortableHeader column={column} label="Joined" />,
     cell: ({ row }) => {
-      const value = row.getValue<Date>("createdAt");
-      const date = value instanceof Date ? value : new Date(value);
       return (
         <span className="font-mono text-[12px] tabular-nums text-[var(--dash-text-secondary)]">
-          {Number.isNaN(date.getTime()) ? "—" : date.toLocaleDateString("en-CA")}
+          <LocalDate value={row.getValue<Date>("createdAt")} format="isoDate" />
         </span>
       );
     },

@@ -12,8 +12,8 @@ import {
 import { forbidden, unauthorized } from "next/navigation";
 import { DashboardShell } from "@/components/dashboard/DashboardShell";
 import { StatCard } from "@/components/dashboard/DashboardPrimitives";
-import { formatSessionDateTime } from "@/components/dashboard/format";
 import { AdminMemberSummary } from "@/lib/types";
+import { LocalDate } from "@/components/dashboard/LocalDate";
 
 export default async function Admin() {
   const [session, role] = await Promise.all([
@@ -109,7 +109,12 @@ export default async function Admin() {
           value={sessions.length}
           detail={
             nextSession
-              ? `Next ${formatSessionDateTime(nextSession.dateTime)}`
+              ? (
+                  <>
+                    Next{" "}
+                    <LocalDate value={nextSession.dateTime} format="dateTime" />
+                  </>
+                )
               : "No upcoming sessions"
           }
           detailTone={nextSession ? "accent" : "muted"}

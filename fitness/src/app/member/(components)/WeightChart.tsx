@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import { HealthMetric } from "@/lib/types";
 import { Panel, PanelBody, PanelHeader } from "@/components/dashboard/DashboardPrimitives";
 import { formatShortDate, formatWeight } from "@/components/dashboard/format";
+import { useHydrated } from "@/components/dashboard/use-hydrated";
 
 interface Point {
   x: number;
@@ -59,6 +60,10 @@ function buildMonotonePath(points: Point[]): string {
 
 export function WeightChart({ metrics }: { metrics: HealthMetric[] }) {
   const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
+  // The server does not know the viewer's time zone, so dates fill in after hydration
+  const hydrated = useHydrated();
+  const shortDate = (value: Date | undefined) =>
+    hydrated ? formatShortDate(value) : "…";
 
   const latest = metrics.length > 0 ? metrics[metrics.length - 1] : null;
   const activeIndex =
@@ -131,7 +136,7 @@ export function WeightChart({ metrics }: { metrics: HealthMetric[] }) {
   const subtitle =
     metrics.length === 0
       ? "No entries logged yet"
-      : `${metrics.length} logged ${metrics.length === 1 ? "entry" : "entries"} · Updated ${formatShortDate(latest?.timestamp)}`;
+      : `${metrics.length} logged ${metrics.length === 1 ? "entry" : "entries"} · Updated ${shortDate(latest?.timestamp)}`;
 
   return (
     <Panel id="weight-trend">
@@ -165,7 +170,7 @@ export function WeightChart({ metrics }: { metrics: HealthMetric[] }) {
                 {formatWeight(activeMetric.weight)}
               </span>
               <span className="font-mono text-[12px] tabular-nums text-[var(--dash-text-muted)]">
-                {formatShortDate(activeMetric.timestamp)}
+                {shortDate(activeMetric.timestamp)}
               </span>
             </div>
             {deltaFromTarget !== null ? (
@@ -274,7 +279,7 @@ export function WeightChart({ metrics }: { metrics: HealthMetric[] }) {
                   className="cursor-pointer focus:outline-none"
                   tabIndex={0}
                   role="button"
-                  aria-label={`${formatShortDate(entry.timestamp)}: ${entry.weight} lbs, target ${entry.weightGoal} lbs`}
+                  aria-label={`${shortDate(entry.timestamp)}: ${entry.weight} lbs, target ${entry.weightGoal} lbs`}
                   onMouseEnter={() => setHoveredIndex(idx)}
                   onFocus={() => setHoveredIndex(idx)}
                 >
@@ -312,7 +317,7 @@ export function WeightChart({ metrics }: { metrics: HealthMetric[] }) {
                   textAnchor={anchor}
                   className="fill-[var(--dash-text-muted)] font-mono text-[11px]"
                 >
-                  {formatShortDate(metrics[idx].timestamp)}
+                  {shortDate(metrics[idx].timestamp)}
                 </text>
               );
             })}
