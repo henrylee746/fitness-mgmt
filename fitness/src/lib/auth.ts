@@ -56,6 +56,15 @@ const adapter = new PrismaPg({
 
 const prisma = new PrismaClient({ adapter });
 
+// A preview deployment answers on its own hosts, not on BETTER_AUTH_URL. List
+// them exactly: a *.vercel.app wildcard would trust every site on Vercel.
+const previewHosts =
+  process.env.VERCEL_ENV === "preview"
+    ? [process.env.VERCEL_URL, process.env.VERCEL_BRANCH_URL].filter(
+        (host): host is string => Boolean(host),
+      )
+    : [];
+
 export const auth = betterAuth({
   //Needed if accessing organization data server-side
   plugins: [
@@ -68,7 +77,9 @@ export const auth = betterAuth({
       },
     }),
   ],
-  baseURL: process.env.BETTER_AUTH_URL || "http://localhost:3000",
+  baseURL: previewHosts.length
+    ? { allowedHosts: previewHosts, fallback: `https://${previewHosts[0]}` }
+    : process.env.BETTER_AUTH_URL || "http://localhost:3000",
   socialProviders: {
     google: {
       clientId: process.env.GOOGLE_CLIENT_ID as string,

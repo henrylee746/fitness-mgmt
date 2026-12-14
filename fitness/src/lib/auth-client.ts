@@ -52,8 +52,8 @@ function markSessionResolved(): void {
 }
 
 export const authClient = createAuthClient({
-  //NEXT_PUBLIC_BETTER_AUTH_URL should be used in prod
-  baseURL: process.env.NEXT_PUBLIC_BETTER_AUTH_URL || "http://localhost:3000",
+  // The page's own origin, so a preview deployment never calls production.
+  baseURL: typeof window === "undefined" ? undefined : window.location.origin,
   plugins: [
     organizationClient({
       ac,
