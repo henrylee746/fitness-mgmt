@@ -2,18 +2,18 @@
 
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { updateMember, updateMetrics } from "@/lib/actions";
+import { updateMember } from "@/lib/actions";
 import { z } from "zod";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm } from "react-hook-form";
 import Link from "next/link";
 import { toast } from "sonner";
 import { Loader } from "@/components/ui/loader";
+import { LogMetricsDrawer } from "./LogMetricsDrawer";
 import {
   Panel,
   PanelHeader,
   dashInputClass,
-  dashPrimaryBtn,
   dashSecondaryBtn,
 } from "@/components/dashboard/DashboardPrimitives";
 
@@ -28,19 +28,6 @@ const formSchema = z.object({
 });
 
 type FormData = z.infer<typeof formSchema>;
-
-const fitnessFormSchema = z.object({
-  currWeight: z
-    .number({ message: "Current weight is required" })
-    .min(1, { message: "Current weight is required" })
-    .max(999, { message: "Current weight must be less than 999" }),
-  weightTarget: z
-    .number({ message: "Weight target is required" })
-    .min(1, { message: "Weight target is required" })
-    .max(999, { message: "Weight target must be less than 999" }),
-});
-
-type FitnessFormData = z.infer<typeof fitnessFormSchema>;
 
 export interface ProfileInitialValues {
   firstName?: string;
@@ -64,15 +51,6 @@ export const ProfileManagement = ({
     defaultValues: {
       firstName: undefined,
       lastName: undefined,
-    },
-    mode: "onTouched",
-  });
-
-  const fitnessForm = useForm<FitnessFormData>({
-    resolver: zodResolver(fitnessFormSchema),
-    defaultValues: {
-      currWeight: initialValues?.currWeight ?? 0,
-      weightTarget: initialValues?.weightTarget ?? 0,
     },
     mode: "onTouched",
   });
@@ -105,33 +83,6 @@ export const ProfileManagement = ({
     }
   };
 
-  const onFitnessSubmit = async (data: FitnessFormData) => {
-    fitnessForm.clearErrors();
-    const formData = new FormData();
-    formData.append("memberId", String(memberId));
-    formData.append("currWeight", data.currWeight.toString());
-    formData.append("weightTarget", data.weightTarget.toString());
-
-    try {
-      const result = await updateMetrics(formData);
-      if (!result.success && result.error) {
-        fitnessForm.setError("root.serverError", { message: result.error });
-        toast.error(result.error);
-        return;
-      }
-      toast.success("Health metrics logged");
-      fitnessForm.reset({
-        currWeight: data.currWeight,
-        weightTarget: data.weightTarget,
-      });
-    } catch {
-      fitnessForm.setError("root.serverError", {
-        message: "Failed to update health metrics",
-      });
-      toast.error("Failed to update health metrics");
-    }
-  };
-
   return (
     <Panel id="profile-metrics">
       <PanelHeader
@@ -139,93 +90,25 @@ export const ProfileManagement = ({
         description="Log a weight entry or update your member profile"
       />
       <div className="grid grid-cols-1 lg:grid-cols-2 divide-y lg:divide-y-0 lg:divide-x divide-[var(--dash-hairline)]">
-        <form
-          onSubmit={fitnessForm.handleSubmit(onFitnessSubmit)}
-          noValidate
-          className="p-6 flex flex-col justify-between gap-5"
-        >
-          <input type="hidden" name="memberId" value={memberId} />
-          <div className="space-y-4">
-            <div>
-              <h3 className="text-[14px] font-medium text-[var(--dash-text-primary)]">
-                Log health metrics
-              </h3>
-              <p className="text-[13px] text-[var(--dash-text-secondary)] mt-0.5">
-                Both values are saved as a timestamped entry
-              </p>
-            </div>
-
-            {fitnessForm.formState.errors.root?.serverError ? (
-              <p className="text-[13px] text-[var(--dash-negative)]">
-                {fitnessForm.formState.errors.root.serverError.message}
-              </p>
-            ) : null}
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div className="space-y-1.5">
-                <Label
-                  htmlFor="currWeight"
-                  className="text-[13px] font-normal text-[var(--dash-text-secondary)]"
-                >
-                  Current weight (lbs)
-                </Label>
-                <Input
-                  {...fitnessForm.register("currWeight", {
-                    valueAsNumber: true,
-                  })}
-                  id="currWeight"
-                  type="number"
-                  inputMode="numeric"
-                  name="currWeight"
-                  placeholder="175"
-                  required
-                  className={`${dashInputClass} font-mono tabular-nums`}
-                />
-                {fitnessForm.formState.errors.currWeight ? (
-                  <p className="text-[12px] text-[var(--dash-negative)]">
-                    {fitnessForm.formState.errors.currWeight.message}
-                  </p>
-                ) : null}
-              </div>
-
-              <div className="space-y-1.5">
-                <Label
-                  htmlFor="weightTarget"
-                  className="text-[13px] font-normal text-[var(--dash-text-secondary)]"
-                >
-                  Target weight (lbs)
-                </Label>
-                <Input
-                  {...fitnessForm.register("weightTarget", {
-                    valueAsNumber: true,
-                  })}
-                  id="weightTarget"
-                  type="number"
-                  inputMode="numeric"
-                  name="weightTarget"
-                  placeholder="170"
-                  required
-                  className={`${dashInputClass} font-mono tabular-nums`}
-                />
-                {fitnessForm.formState.errors.weightTarget ? (
-                  <p className="text-[12px] text-[var(--dash-negative)]">
-                    {fitnessForm.formState.errors.weightTarget.message}
-                  </p>
-                ) : null}
-              </div>
-            </div>
+        <div className="p-6 flex flex-col justify-between gap-5">
+          <div>
+            <h3 className="text-[14px] font-medium text-[var(--dash-text-primary)]">
+              Log health metrics
+            </h3>
+            <p className="text-[13px] text-[var(--dash-text-secondary)] mt-0.5">
+              Both values are saved as a timestamped entry
+            </p>
           </div>
-
           <div className="flex justify-end">
-            <button
-              type="submit"
-              className={dashPrimaryBtn}
-              disabled={fitnessForm.formState.isSubmitting}
-            >
-              {fitnessForm.formState.isSubmitting ? <Loader /> : "Save metrics"}
-            </button>
+            <LogMetricsDrawer
+              memberId={memberId}
+              defaults={{
+                currWeight: initialValues?.currWeight,
+                weightTarget: initialValues?.weightTarget,
+              }}
+            />
           </div>
-        </form>
+        </div>
 
         <form
           onSubmit={form.handleSubmit(onSubmit)}

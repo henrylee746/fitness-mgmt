@@ -6,7 +6,7 @@ The member portal at `/member` shows a signed-in member's weight, trend, history
 
 - `member-dashboard` shows current and target weight, class counts, the trend chart and `Upcoming` / `Past` bookings.
 - `member-history` lists check-ins newest first in `Check-in history`, or a prompt when there are fewer than two.
-- `member-metrics-update` records a `"HealthMetric"` row.
+- `member-metrics-update` records a `"HealthMetric"` row from a bottom drawer opened by `Update metrics`.
 - `member-class-register` books selected sessions from `Available group classes`.
 - `member-class-cancel` cancels an upcoming booking.
 - `member-profile-update` updates first and last name on `"member"` and `"user"."name"`. The sign-in email changes only on `/account`.
@@ -32,17 +32,46 @@ v browser wait --text "Past Mobility Flow"
 v browser click --role tab --name "Upcoming (1)"
 ```
 
-- **Log metrics, then hit the cooldown.** The first save shows `Health metrics logged`. The second within 30 seconds is refused and adds no row.
+- **Open and dismiss the drawer.** The weight field has focus, and `Cancel`, Escape and an outside click each close it without adding a row. The `eval` lines let the slide animation finish, and fail if the drawer is in the wrong state.
+
+```bash
+opened() { v browser click --role button --name "Update metrics" && v browser eval --expr 'new Promise((ok,no)=>setTimeout(()=>document.activeElement?.id==="currWeight"?ok("open"):no(new Error("weight field not focused")),900))'; }
+closed() { v browser eval --expr 'new Promise((ok,no)=>setTimeout(()=>document.querySelector("#currWeight")?no(new Error("drawer still open")):ok("closed"),900))'; }
+opened
+v browser click --role button --name "Cancel"
+closed
+opened
+v browser press --key Escape
+closed
+opened
+v browser click --selector "[data-slot=drawer-overlay]"
+closed
+```
+
+- **Reject an empty weight.** The message shows inside the drawer and no row is added.
+
+```bash
+opened
+v browser fill --selector "#currWeight" --value ""
+v browser click --role button --name "Save metrics"
+v browser wait --text "Current weight is required"
+```
+
+- **Log metrics, then hit the cooldown.** The first save closes the drawer and shows `Health metrics logged`. A second within 30 seconds is refused inside the open drawer and adds no row.
 
 ```bash
 v browser fill --selector "#currWeight" --value 181
 v browser fill --selector "#weightTarget" --value 172
 v browser click --role button --name "Save metrics"
 v browser wait --text "Health metrics logged"
+closed
+opened
 v browser fill --selector "#currWeight" --value 179
 v browser fill --selector "#weightTarget" --value 170
 v browser click --role button --name "Save metrics"
 v browser wait --text "You must wait 30 seconds between updating your metrics"
+v browser press --key Escape
+closed
 v db --sql "select weight,\"weightGoal\" from \"HealthMetric\" where \"memberId\"=(select id from member where email='alex.member@verify.test') order by id"
 ```
 
@@ -92,6 +121,8 @@ v browser wait --text "Submit more check-ins to see your history"
 ## Gotchas
 
 - `updateMember`, `updateMetrics` and `registerSessions` have 30-second cooldowns. The seed backdates them by 2 minutes.
-- The metrics and personal details forms are separate (`Save metrics` and `Save details`).
+- `#currWeight` and `#weightTarget` exist only while the drawer is open. Personal details stay inline (`Save details`).
+- At `--viewport` 480 and under, each command reapplies emulation, which makes the drawer resize itself and clip `Save metrics`. Judge phone layout over one CDP connection (`connectPage` in `scripts/lib/cdp.mjs`).
+- No command swipes. To check swipe-to-dismiss, send `Input.dispatchTouchEvent` over one CDP connection. Highlighted text anywhere on the page blocks the swipe.
 - Dates render `…` until hydration, then in the browser's zone. Wait for text before probing.
 - Do not rename Alex's first name in a shared run: trainer search matches whole names, and its recipe searches `Alex`.
