@@ -13,8 +13,8 @@ export async function getSession() {
     return await auth.api.getSession({
       headers: await headers(),
     });
-  } catch {
-    throw new Error("Failed to load session");
+  } catch (error) {
+    throw new Error("Failed to load session", { cause: error });
   }
 }
 
@@ -29,7 +29,8 @@ export async function getActiveMemberRole(): Promise<string | null> {
       select: { role: true },
     });
     return member?.role ?? null;
-  } catch {
+  } catch (error) {
+    console.error("getActiveMemberRole failed", error);
     return null;
   }
 }
@@ -60,7 +61,8 @@ export async function isCurrentUserMember(): Promise<boolean> {
       select: { id: true },
     });
     return member !== null;
-  } catch {
+  } catch (error) {
+    console.error("isMember failed", error);
     return false;
   }
 }
@@ -99,8 +101,8 @@ export async function getCurrentMember(): Promise<MemberWithBookingsAndMetrics |
       ...member,
       metrics: [...member.metrics].reverse(),
     };
-  } catch {
-    throw new Error("Failed to get member");
+  } catch (error) {
+    throw new Error("Failed to get member", { cause: error });
   }
 }
 
@@ -129,8 +131,8 @@ export async function getUpcomingSessions(): Promise<
         },
       },
     });
-  } catch {
-    throw new Error("Failed to get sessions");
+  } catch (error) {
+    throw new Error("Failed to get sessions", { cause: error });
   }
 }
 
@@ -149,7 +151,7 @@ export async function getRooms(): Promise<Room[]> {
         id: "asc",
       },
     });
-  } catch {
-    throw new Error("Failed to get rooms");
+  } catch (error) {
+    throw new Error("Failed to get rooms", { cause: error });
   }
 }
