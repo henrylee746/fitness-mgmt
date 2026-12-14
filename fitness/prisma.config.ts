@@ -8,7 +8,7 @@ export default defineConfig({
   migrations: {
     path: "prisma/migrations",
     //For dev use only, seed.ts is hidden in prod
-    seed: "tsx prisma/seed.ts",
+    seed: "bun prisma/seed.ts",
   },
   datasource: {
     url: env("DATABASE_URL"),

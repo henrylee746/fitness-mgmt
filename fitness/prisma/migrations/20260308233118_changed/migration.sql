@@ -8,4 +8,10 @@
 -- AlterTable
 ALTER TABLE "member" DROP COLUMN "registeredAt",
 ADD COLUMN     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-ADD COLUMN     "updatedAt" TIMESTAMP(3) NOT NULL;
+ADD COLUMN     "updatedAt" TIMESTAMP(3);
+
+UPDATE "member"
+SET "updatedAt" = COALESCE("createdAt", CURRENT_TIMESTAMP)
+WHERE "updatedAt" IS NULL;
+
+ALTER TABLE "member" ALTER COLUMN "updatedAt" SET NOT NULL;

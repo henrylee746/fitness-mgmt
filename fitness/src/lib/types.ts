@@ -54,12 +54,13 @@ export type Booking = {
 
 export type Trainer = {
   id: number;
+  userId?: string | null;
   email: string;
   name: string;
 };
 
 //Slimmed down trainer type for use in GroupClass.tsx and ClassManagement.tsx
-export type TrainerSlim = Omit<Trainer, "email">;
+export type TrainerSlim = Pick<Trainer, "id" | "name">;
 
 export type Room = {
   capacity: number;
@@ -78,6 +79,7 @@ export type ClassSessionWithRoomAndTrainer = ClassSession & {
 export type ClassSession = {
   capacity: number;
   dateTime: Date;
+  durationMinutes: number;
   id: number;
   name: string;
   roomId: number;

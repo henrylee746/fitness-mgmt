@@ -70,7 +70,7 @@ export function RoleRadioGroup({
                 Member + Admin <RiAdminFill size={15} />{" "}
               </FieldLabel>
               <FieldDescription className="text-sm tracking-wider">
-                In addition to member: Create sessions, assign rooms
+                In addition to member and trainer: Create sessions, assign rooms
               </FieldDescription>
             </FieldContent>
           </Field>

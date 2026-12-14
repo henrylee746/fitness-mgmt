@@ -1,6 +1,5 @@
 import { useEffect, useSyncExternalStore } from "react";
 import { createAuthClient } from "better-auth/react";
-import { nextCookies } from "better-auth/next-js";
 import { ac, member, trainer, admin } from "./permissions";
 import { organizationClient } from "better-auth/client/plugins";
 import { useHydrated } from "./use-hydrated";
@@ -63,7 +62,6 @@ export const authClient = createAuthClient({
         admin,
       },
     }),
-    nextCookies(),
   ],
   fetchOptions: {
     onError: async (context) => {

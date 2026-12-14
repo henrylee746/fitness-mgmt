@@ -8,7 +8,8 @@ The admin portal at `/admin` lets `admin` users schedule, edit, move and delete 
 - `admin-room-booking` moves an upcoming session to another room from its row menu.
 - `admin-session-edit` edits a session's name, capacity, trainer, room, date and time.
 - `admin-session-delete` deletes a session and its bookings after a confirmation.
-- `admin-class-create` creates a future session in `Schedule class` within the room's capacity.
+- `admin-class-create` creates a future session in `Schedule class` with `#durationMinutes` (default `60`) within the room's capacity and rejects overlapping room/trainer schedules.
+- `admin-cooldown-isolation` enforces a dedicated 30-second `"class_session"."roomUpdatedAt"` cooldown across both `Edit room` and room changes in `Edit session` without blocking on generic `updatedAt` edits.
 - `admin-members` lists members with `Name`, `Email`, `Role`, `Bookings` and `Joined`.
 
 ## How to get to it (user POV)
@@ -57,6 +58,7 @@ v browser fill --selector "#capacity" --value 25
 v browser click --role button --name "Create session"
 v browser wait --text "Largest room capacity is 20"
 v browser fill --selector "#capacity" --value 12
+v browser fill --selector "#durationMinutes" --value 60
 v browser click --selector "#trainer-select"
 v browser click --role option --name "Taylor Trainer"
 v browser click --selector "#date-picker"
@@ -108,7 +110,9 @@ v browser screenshot --path /tmp/verify-fitness-evidence/verify-1/admin.png --fu
 
 ## Gotchas
 
-- `updateSessionRoom` has a 30-second cooldown keyed on `"class_session"."updatedAt"`, so `Edit room` is also refused just after creating or editing that session.
+- `"class_session"."roomUpdatedAt"` isolates the 30-second room-change cooldown from generic `updatedAt` edits and applies to both `Edit room` and room changes inside `Edit session` (so editing session details without changing `roomId` does not block `Edit room`).
+- `launch` installs `check_session_capacity` triggers, `CHECK` constraints (`capacity > 0`, `btrim("name") <> ''`, `"durationMinutes" > 0`), and `btree_gist` exclusion constraints (`class_session_no_room_overlap`, `class_session_no_trainer_overlap`).
+- After `--viewport WxH`, if `Emulation.setDeviceMetricsOverride` is active across commands it fires a resize that closes open Radix `<Select>` popovers (such as `#trainer-select`); pass `--viewport reset` if needed before driving Radix `<Select>` across separate commands.
 - The two room radios have opposite id orders: `#edit-room-<sessionId>-<roomId>` in `Edit room`, `#edit-room-<roomId>-<sessionId>` in `Edit session`.
 - The `Edit session` trainer control is a native `<select>`, so `fill` it with the trainer id. The create form's `#trainer-select` is a Radix select, so click the option.
 - Past days are disabled in the date pickers, and the server rejects a past date and time.

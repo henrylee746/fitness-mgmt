@@ -7,9 +7,9 @@ The member portal at `/member` shows a signed-in member's weight, trend, history
 - `member-dashboard` shows current and target weight, class counts, the trend chart and `Upcoming` / `Past` bookings.
 - `member-history` lists check-ins newest first in `Check-in history`, or a prompt when there are fewer than two.
 - `member-metrics-update` records a `"HealthMetric"` row.
-- `member-class-register` books selected sessions from `Available group classes`.
+- `member-class-register` books selected sessions from `Available group classes` and rejects overlapping session times (`conflicts with your existing booking` / `overlap in time`).
 - `member-class-cancel` cancels an upcoming booking.
-- `member-profile-update` updates first and last name on `"member"` and `"user"."name"`. The sign-in email changes only on `/account`.
+- `member-profile-update` updates first and last name across `"member"`, `"user"."name"`, and any linked `"Trainer"."name"` with a dedicated `profileUpdatedAt` cooldown. The sign-in email changes only on `/account`.
 
 ## How to get to it (user POV)
 
@@ -91,7 +91,9 @@ v browser wait --text "Submit more check-ins to see your history"
 
 ## Gotchas
 
-- `updateMember`, `updateMetrics` and `registerSessions` have 30-second cooldowns. The seed backdates them by 2 minutes.
+- `updateMember` (`member.profileUpdatedAt`), `updateMetrics` (`HealthMetric.timestamp`), and `registerSessions` (`Booking.createdAt`) enforce independent 30-second cooldowns. Role and email changes do not trigger `profileUpdatedAt`. The seed backdates them by 2 minutes.
+- Read-only IDOR exports (`getMember`, `getSessions`, `getRooms`, `isMember`, `getSession`) were removed from `actions.ts`; `/member` uses `server-queries.ts` keyed from `getSession()`.
+- If `#firstName` and `#lastName` are both left blank on `Save details`, the form skips calling `updateMember`. Fill a non-empty value when testing the `profileUpdatedAt` cooldown.
 - The metrics and personal details forms are separate (`Save metrics` and `Save details`).
 - Dates render `…` until hydration, then in the browser's zone. Wait for text before probing.
 - Do not rename Alex's first name in a shared run: trainer search matches whole names, and its recipe searches `Alex`.

@@ -4,7 +4,8 @@ import prisma from "@/lib/prisma";
 import { GroupClass } from "./(components)/GroupClass";
 import { MemberSearch } from "./(components)/MemberSearch";
 import { TrainerSchedule } from "./(components)/TrainerSchedule";
-import { getActiveMemberRole, getSession } from "@/lib/actions";
+import { getActiveMemberRole, getSession } from "@/lib/server-queries";
+import { canAccessTrainerPortal } from "@/lib/roles";
 import { TrainerScheduleSession } from "@/lib/types";
 import { forbidden, unauthorized } from "next/navigation";
 import { DashboardShell } from "@/components/dashboard/DashboardShell";
@@ -18,12 +19,11 @@ export default async function Trainer() {
   ]);
 
   if (!session) unauthorized();
-
-  if (role !== "trainer" || !role) forbidden();
+  if (!canAccessTrainerPortal(role)) forbidden();
 
   const now = new Date();
 
-  const [sessions, trainers, member] = await Promise.all([
+  const [sessions, trainers, signedInTrainer] = await Promise.all([
     prisma.classSession.findMany({
       where: {
         dateTime: {
@@ -50,35 +50,20 @@ export default async function Trainer() {
         name: "asc",
       },
     }),
-    prisma.member.findUnique({
-      where: { userId: session.user.id },
-      select: { email: true },
+    prisma.trainer.findUnique({
+      where: {
+        userId: session.user.id,
+      },
+      select: { id: true },
     }),
   ]);
 
-  const candidateEmails = Array.from(
-    new Set(
-      [member?.email, session.user.email]
-        .map((email) => email?.trim())
-        .filter((email): email is string => Boolean(email)),
-    ),
-  );
-
-  const signedInTrainer =
-    candidateEmails.length > 0
-      ? await prisma.trainer.findFirst({
-          where: {
-            OR: candidateEmails.map((email) => ({
-              email: { equals: email, mode: "insensitive" },
-            })),
-          },
-          select: { id: true },
-        })
-      : null;
-
   const trainerSchedule: TrainerScheduleSession[] = signedInTrainer
     ? await prisma.classSession.findMany({
-        where: { trainerId: signedInTrainer.id, dateTime: { gte: now } },
+        where: {
+          trainerId: signedInTrainer.id,
+          dateTime: { gte: now },
+        },
         include: {
           room: true,
           bookings: {

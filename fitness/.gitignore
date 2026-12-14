@@ -42,7 +42,6 @@ next-env.d.ts
 
 # prisma
 /generated
-/prisma/seed.ts
 
 #Claude/Cursor  
 .claude

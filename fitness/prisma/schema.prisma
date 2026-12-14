@@ -11,15 +11,16 @@ datasource db {
 }
 
 model Member {
-  id           Int            @id @default(autoincrement())
-  userId       String         @unique // Link to Better Auth User
-  firstName    String
-  lastName     String
-  email        String         @unique
-  createdAt    DateTime       @default(now())
-  updatedAt    DateTime       @updatedAt
-  bookings     Booking[]
-  metrics      HealthMetric[]
+  id               Int            @id @default(autoincrement())
+  userId           String         @unique // Link to Better Auth User
+  firstName        String
+  lastName         String
+  email            String         @unique
+  createdAt        DateTime       @default(now())
+  updatedAt        DateTime       @updatedAt
+  profileUpdatedAt DateTime?
+  bookings         Booking[]
+  metrics          HealthMetric[]
 
   //1. PK: id (Int) - Unique identifier for the member (and user)
   //2. FK: userId (String) - Link to Better Auth User
@@ -37,6 +38,8 @@ model Member {
 
 model Trainer {
   id       Int            @id @default(autoincrement())
+  userId   String?        @unique
+  user     User?          @relation(fields: [userId], references: [id], onDelete: SetNull)
   name     String
   email    String         @unique
   sessions ClassSession[]
@@ -52,22 +55,25 @@ model Room {
 // Fitness app's class/workout sessions
 
 model ClassSession {
-  id        Int       @id @default(autoincrement())
-  trainerId Int
-  roomId    Int
-  name      String
-  dateTime  DateTime
-  updatedAt DateTime  @updatedAt
-  capacity  Int
-  bookings  Booking[]
-  room      Room      @relation(fields: [roomId], references: [id])
-  trainer   Trainer   @relation(fields: [trainerId], references: [id])
+  id              Int       @id @default(autoincrement())
+  trainerId       Int
+  roomId          Int
+  name            String
+  dateTime        DateTime
+  durationMinutes Int       @default(60)
+  updatedAt       DateTime  @updatedAt
+  roomUpdatedAt   DateTime?
+  capacity        Int
+  bookings        Booking[]
+  room            Room      @relation(fields: [roomId], references: [id])
+  trainer         Trainer   @relation(fields: [trainerId], references: [id])
 
   //Good for finding sessions for a trainer on a specific date
   //Sorting sessions by date
   //Finding sessions by trainer
 
   @@index([trainerId, dateTime])
+  @@index([roomId, dateTime])
   @@map("class_session")
 }
 
@@ -118,25 +124,26 @@ model HealthMetric {
 }
 
 view MemberInfo {
-  weight     Int
-  weightGoal Int
+  weight     Int?
+  weightGoal Int?
   firstName  String
   lastName   String
   email      String
 }
 
 model User {
-  id            String    @id //This would be a UUID 
+  id            String       @id //This would be a UUID
   name          String
-  email         String    @unique
-  emailVerified Boolean   @default(false)
+  email         String       @unique
+  emailVerified Boolean      @default(false)
   image         String?
-  createdAt     DateTime  @default(now())
-  updatedAt     DateTime  @updatedAt
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
   sessions      Session[] // Better Auth sessions
   accounts      Account[]
   member        Member? // Optional relation to fitness app Member
-  invitations Invitation[]
+  trainer       Trainer?
+  invitations   Invitation[]
 
   @@map("user")
 }
@@ -178,7 +185,7 @@ model Organization {
   name        String
   slug        String
   logo        String?
-  createdAt   DateTime @default(now())
+  createdAt   DateTime     @default(now())
   metadata    String?
   members     Member[]
   invitations Invitation[]

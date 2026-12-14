@@ -4,14 +4,14 @@ The trainer portal at `/trainer` shows a trainer's own schedule with attendees, 
 
 ## Sub-features
 
-- `trainer-access` restricts `/trainer` and `/api/*/search` to `trainer` accounts.
-- `trainer-schedule` lists the signed-in trainer's upcoming classes. Expanding one shows attendee names and emails.
+- `trainer-access` restricts `/trainer` and `/api/*/search` to `trainer` and `admin` accounts (`canAccessTrainerPortal`).
+- `trainer-schedule` lists the signed-in trainer's upcoming classes linked via `"Trainer"."userId"` FK. Expanding one shows attendee names and emails.
 - `trainer-class-filter` filters `Upcoming group classes` via `POST /api/trainer/search`.
-- `trainer-member-search` matches a whole first or last name via `POST /api/member/search`.
+- `trainer-member-search` matches a whole first or last name via `POST /api/member/search`, showing `No metrics` (`—` / `—`) when check-ins are absent.
 
 ## How to get to it (user POV)
 
-- Sign in as `taylor.trainer@verify.test`, then click `Trainer` in the header or sidebar (or navigate to `/trainer`).
+- Sign in as `taylor.trainer@verify.test` (lands directly on `/trainer`) or `morgan.admin@verify.test`, then click `Trainer` in the header or sidebar (or navigate to `/trainer`).
 
 ## Driving it with verify-fitness
 
@@ -58,15 +58,18 @@ v browser eval --expr 'document.querySelector("#member-lookup").innerText'
 v browser screenshot --path /tmp/verify-fitness-evidence/verify-1/trainer.png --full-page
 ```
 
-- **Search a member with no check-ins.** `Current`, `Target` and `Remaining` all show `—`.
+- **Search a member with no check-ins.** `Current` and `Target` show `—`, and `Remaining` shows `No metrics` (never `On target`).
 
 ```bash
 v browser fill --placeholder "Search by first or last name" --value Morgan
 v browser wait --selector '#member-lookup button[type=submit]:not([disabled])'
 v browser click --role button --name "Search"
 v browser wait --text "morgan.admin@verify.test"
+v browser wait --text "No metrics"
 v browser eval --expr 'document.querySelector("#member-lookup").innerText'
 ```
+
+- **Admin access.** Sign in as `admin` (`morgan.admin@verify.test`) and navigate to `/trainer`; confirm `Trainer roster` renders without `403`.
 
 - **Search with no match.** `No matching members found`.
 

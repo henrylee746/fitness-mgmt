@@ -1,7 +1,11 @@
 export const dynamic = "force-dynamic";
 
 import { redirect } from "next/navigation";
-import { isMember, getSession } from "@/lib/actions";
+import {
+  getPostAuthRedirectPath,
+  getSession,
+  isCurrentUserMember,
+} from "@/lib/server-queries";
 import { OnboardingForm } from "./OnboardingForm";
 import { SessionGuard } from "@/components/SessionGuard";
 
@@ -11,8 +15,8 @@ export default async function Onboarding() {
   if (!session) redirect("/signin");
 
   // If the user already has a Member record, they don't need onboarding
-  if (await isMember(session.user.id)) {
-    redirect("/member");
+  if (await isCurrentUserMember()) {
+    redirect(await getPostAuthRedirectPath());
   }
 
   const nameParts = session.user.name?.split(" ") ?? [""];

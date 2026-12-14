@@ -33,17 +33,17 @@ Optional flags:
 
 Launch invariants:
 
-- **Ready means usable:** `launch` waits for Postgres to accept connections, runs `prisma generate` when `prisma/schema.prisma` is newer than `generated/prisma/client.ts`, pushes schema + `"MemberInfo"` view + `check_session_capacity` triggers, waits for HTTP 200 on `/` and `/api/auth/get-session`, completes baseline seeding, and verifies Chrome CDP `/json/version`.
-- **Never reads `.env`:** `launch` explicitly overrides `DATABASE_URL`, `BETTER_AUTH_URL`, `NEXT_PUBLIC_BETTER_AUTH_URL`, `BETTER_AUTH_SECRET`, `RESEND_API_KEY`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, and `ALLOWED_SIGNUP_ROLES`.
+- **Ready means usable:** `launch` waits for Postgres to accept connections, runs `prisma generate` when `prisma/schema.prisma` is newer than `generated/prisma/client.ts`, pushes schema + `"MemberInfo"` view (nullable `LEFT JOIN "HealthMetric"`) + `check_session_capacity` triggers on `"class_session"` + `CHECK` and `btree_gist` overlap exclusion constraints, waits for HTTP 200 on `/` and `/api/auth/get-session`, completes baseline seeding, and verifies Chrome CDP `/json/version`.
+- **Never reads `.env`:** `launch` explicitly overrides `DATABASE_URL`, `BETTER_AUTH_URL`, `NEXT_PUBLIC_BETTER_AUTH_URL`, `BETTER_AUTH_SECRET`, `RESEND_API_KEY`, `EMAIL_DELIVERY_MODE=log`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, and `ALLOWED_SIGNUP_ROLES`.
 - **Single-driver isolation:** `launch` inspects active `/tmp/verify-fitness-*` runs and `<appDir>/.next/dev/lock` and refuses to double-drive an `--app-dir` that already has a live Next.js dev server. Use a separate git worktree for concurrent runs.
-- **Stand-in disclosure:** Default runs use a throwaway local Postgres and `next dev` with stubbed Resend/Google OAuth env vars rather than the production database or real SMTP/OAuth providers.
+- **Stand-in disclosure:** Default runs use a throwaway local Postgres and `next dev` with `EMAIL_DELIVERY_MODE=log` (stubbed Resend) and mocked Google OAuth env vars rather than the production database or real SMTP/OAuth providers.
 
 Seeded baseline accounts (password `Password123!` for all):
 
 - `alex.member@verify.test` (role `member`, 2 metrics `192` -> `184` lbs goal `175`, 1 past booking `Past Mobility Flow`, 1 upcoming booking `Morning Strength`, unbooked `Evening HIIT`)
 - `sam.member@verify.test` (role `member`, metric `165` lbs goal `160`)
-- `taylor.trainer@verify.test` (role `trainer`, assigned `Past Mobility Flow` and `Morning Strength`)
-- `morgan.admin@verify.test` (role `admin`, 3 rooms: `Studio A` cap 20, `Studio B` cap 12, `Cycle Room` cap 15)
+- `taylor.trainer@verify.test` (role `trainer`, linked `Trainer.userId`, assigned `Past Mobility Flow` and `Morning Strength`)
+- `morgan.admin@verify.test` (role `admin`, no `HealthMetric` rows, 3 rooms: `Studio A` cap 20, `Studio B` cap 12, `Cycle Room` cap 15)
 
 ## Doctor
 
@@ -95,11 +95,11 @@ Capture both an ARIA snapshot (which includes the accessibility tree, current UR
 
 Proof standards:
 
-- A change under `prisma/migrations/` is not verified by this harness, which pushes `schema.prisma` to an empty database. The Vercel build does not run migrations either, so apply them to production with `prisma migrate deploy` before the code that needs them is merged.
+- A change under `prisma/migrations/` is not verified solely by this harness, which pushes `schema.prisma` to an empty database. Also run `cd fitness && bun test` to verify full migration replay against populated tables, triggers, `CHECK` and `btree_gist` exclusion constraints, and `bun prisma/seed.ts`. The Vercel build does not run migrations either, so apply them to production with `prisma migrate deploy` before the code that needs them is merged.
 - Drive real UI forms, buttons, and HTTP endpoints; do not mutate state solely through `db` and claim UI behavior works.
 - Capture both the action and persisted post-reload state (plus a `verify-fitness db` query confirming stored rows).
 - Check `/tmp/verify-fitness-<run-id>/next.log` and the snapshot's Chrome Console Log section for uncaught exceptions or React hydration errors.
-- External mocks apply only to `RESEND_API_KEY` and `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET`, where external email delivery and OAuth consent pages are outside the local app boundary.
+- External mocks apply only to `RESEND_API_KEY` (`EMAIL_DELIVERY_MODE=log`) and `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET`, where external email delivery and OAuth consent pages are outside the local app boundary.
 
 ## Cleanup
 

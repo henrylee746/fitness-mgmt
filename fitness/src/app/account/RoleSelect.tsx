@@ -3,6 +3,7 @@ import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { updateRole } from "@/lib/actions";
+import { getRoleHomePath } from "@/lib/roles";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { useForm, Controller } from "react-hook-form";
@@ -36,11 +37,7 @@ export const RoleSelect = ({ userId }: { userId: string }) => {
       }
       toast.success("Role updated successfully");
       form.reset();
-      if (data.role === "trainer") {
-        router.push("/trainer");
-      } else {
-        router.push("/admin");
-      }
+      router.push(getRoleHomePath(data.role));
     } catch {
       form.setError("root.serverError", { message: "Failed to update role" });
     }

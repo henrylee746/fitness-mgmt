@@ -1,14 +1,14 @@
 export const dynamic = "force-dynamic";
 import { Button } from "@/components/ui/button";
 import Link from "next/link";
-import { getSession } from "@/lib/actions";
+import { getPostAuthRedirectPath, getSession } from "@/lib/server-queries";
 import { redirect } from "next/navigation";
 
 export default async function AccountDeletedPage() {
   const session = await getSession();
 
   if (session) {
-    redirect("/member");
+    redirect(await getPostAuthRedirectPath());
   }
 
   return (

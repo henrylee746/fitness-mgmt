@@ -16,6 +16,7 @@ export const SEED_USERS = [
     name: "Alex Member",
     firstName: "Alex",
     lastName: "Member",
+    organizationId: "org_verify_gym",
     role: "member",
     ip: "127.0.0.10",
   },
@@ -26,6 +27,7 @@ export const SEED_USERS = [
     name: "Sam Member",
     firstName: "Sam",
     lastName: "Member",
+    organizationId: "org_verify_gym",
     role: "member",
     ip: "127.0.0.11",
   },
@@ -36,6 +38,7 @@ export const SEED_USERS = [
     name: "Taylor Trainer",
     firstName: "Taylor",
     lastName: "Trainer",
+    organizationId: "org_verify_gym",
     role: "trainer",
     ip: "127.0.0.12",
   },
@@ -46,6 +49,7 @@ export const SEED_USERS = [
     name: "Morgan Admin",
     firstName: "Morgan",
     lastName: "Admin",
+    organizationId: "org_verify_gym",
     role: "admin",
     ip: "127.0.0.13",
   },
@@ -288,7 +292,8 @@ async function applySchemaAndTriggers(appDir, databaseUrl, childEnv) {
   try {
     await pool.query(schemaSql);
     await pool.query(`
-      CREATE OR REPLACE VIEW "MemberInfo" AS
+      DROP VIEW IF EXISTS "MemberInfo";
+      CREATE VIEW "MemberInfo" AS
       SELECT DISTINCT ON (m."id")
         h."weight",
         h."weightGoal",
@@ -306,7 +311,9 @@ async function applySchemaAndTriggers(appDir, databaseUrl, childEnv) {
       DECLARE
         room_capacity INTEGER;
       BEGIN
-        SELECT "capacity" INTO room_capacity FROM "Room" WHERE "id" = NEW."roomId";
+        SELECT "capacity" INTO room_capacity
+        FROM "Room"
+        WHERE "id" = NEW."roomId";
         IF room_capacity IS NULL THEN
           RAISE EXCEPTION 'Room with id % does not exist', NEW."roomId";
         END IF;
@@ -329,6 +336,29 @@ async function applySchemaAndTriggers(appDir, databaseUrl, childEnv) {
         FOR EACH ROW
         WHEN (NEW."capacity" IS DISTINCT FROM OLD."capacity" OR NEW."roomId" IS DISTINCT FROM OLD."roomId")
         EXECUTE FUNCTION check_session_capacity();
+
+      CREATE EXTENSION IF NOT EXISTS btree_gist;
+
+      CREATE OR REPLACE FUNCTION class_session_time_range(start_time TIMESTAMP(3), duration_minutes INTEGER)
+      RETURNS tsrange AS $$
+        SELECT tsrange(start_time, start_time + (duration_minutes * INTERVAL '1 minute'), '[)');
+      $$ LANGUAGE sql IMMUTABLE STRICT;
+
+      ALTER TABLE "class_session"
+        DROP CONSTRAINT IF EXISTS "class_session_capacity_positive",
+        DROP CONSTRAINT IF EXISTS "class_session_name_nonempty",
+        DROP CONSTRAINT IF EXISTS "class_session_duration_positive",
+        DROP CONSTRAINT IF EXISTS "class_session_no_room_overlap",
+        DROP CONSTRAINT IF EXISTS "class_session_no_trainer_overlap";
+
+      ALTER TABLE "class_session"
+        ADD CONSTRAINT "class_session_capacity_positive" CHECK ("capacity" > 0),
+        ADD CONSTRAINT "class_session_name_nonempty" CHECK (btrim("name") <> ''),
+        ADD CONSTRAINT "class_session_duration_positive" CHECK ("durationMinutes" > 0),
+        ADD CONSTRAINT "class_session_no_room_overlap"
+          EXCLUDE USING gist ("roomId" WITH =, class_session_time_range("dateTime", "durationMinutes") WITH &&),
+        ADD CONSTRAINT "class_session_no_trainer_overlap"
+          EXCLUDE USING gist ("trainerId" WITH =, class_session_time_range("dateTime", "durationMinutes") WITH &&);
     `);
   } finally {
     await pool.end();
@@ -370,15 +400,17 @@ async function seedBaselineData(appDir, databaseUrl, baseUrl) {
       ["org_verify_gym", "FitnessPro Gym", "fitnesspro-gym"],
     );
 
+    const userIds = {};
     const memberIds = {};
     for (const u of SEED_USERS) {
       const userRes = await pool.query(`SELECT "id" FROM "user" WHERE "email" = $1`, [u.email]);
       const userId = userRes.rows[0]?.id;
+      userIds[u.key] = userId;
       const mRes = await pool.query(
         `INSERT INTO "member" ("userId", "firstName", "lastName", "email", "organizationId", "role", "createdAt", "updatedAt")
          VALUES ($1, $2, $3, $4, $5, $6, NOW() - INTERVAL '2 minutes', NOW() - INTERVAL '2 minutes')
          RETURNING "id"`,
-        [userId, u.firstName, u.lastName, u.email, "org_verify_gym", u.role],
+        [userId, u.firstName, u.lastName, u.email, u.organizationId, u.role],
       );
       memberIds[u.key] = mRes.rows[0].id;
     }
@@ -388,7 +420,10 @@ async function seedBaselineData(appDir, databaseUrl, baseUrl) {
     const r3 = (await pool.query(`INSERT INTO "Room" ("name", "capacity") VALUES ('Cycle Room', 15) RETURNING "id"`)).rows[0].id;
 
     const t1 = (
-      await pool.query(`INSERT INTO "Trainer" ("name", "email") VALUES ('Taylor Trainer', 'taylor.trainer@verify.test') RETURNING "id"`)
+      await pool.query(
+        `INSERT INTO "Trainer" ("userId", "name", "email") VALUES ($1, 'Taylor Trainer', 'taylor.trainer@verify.test') RETURNING "id"`,
+        [userIds.trainer],
+      )
     ).rows[0].id;
     const t2 = (
       await pool.query(`INSERT INTO "Trainer" ("name", "email") VALUES ('Jordan Coach', 'jordan.coach@verify.test') RETURNING "id"`)
@@ -424,7 +459,8 @@ async function seedBaselineData(appDir, databaseUrl, baseUrl) {
 
     await pool.query(
       `INSERT INTO "Booking" ("memberId", "classSessionId", "createdAt")
-       VALUES ($1, $2, NOW() - INTERVAL '2 minutes'), ($1, $3, NOW() - INTERVAL '2 minutes')`,
+       VALUES ($1, $2, NOW() - INTERVAL '2 minutes'),
+              ($1, $3, NOW() - INTERVAL '2 minutes')`,
       [memberIds.member, sPast, sUp1],
     );
 
@@ -527,6 +563,7 @@ export async function launchStack(opts) {
     BETTER_AUTH_URL: baseUrl,
     NEXT_PUBLIC_BETTER_AUTH_URL: baseUrl,
     RESEND_API_KEY: "re_verify_dummy_key",
+    EMAIL_DELIVERY_MODE: "log",
     GOOGLE_CLIENT_ID: "verify-google-client-id",
     GOOGLE_CLIENT_SECRET: "verify-google-client-secret",
     ALLOWED_SIGNUP_ROLES: "member,trainer,admin",

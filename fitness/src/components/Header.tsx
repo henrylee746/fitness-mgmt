@@ -22,6 +22,7 @@ import {
   useStableSession,
 } from "@/lib/auth-client";
 import { getActiveMemberRole } from "@/lib/actions";
+import { canAccessAdminPortal, canAccessTrainerPortal } from "@/lib/roles";
 import { Loader } from "./ui/loader";
 
 function getInitials(name?: string | null, email?: string | null): string {
@@ -147,10 +148,10 @@ export const Header = () => {
     ? [
         { href: "/", label: "Home" },
         { href: "/member", label: "Member" },
-        ...(normalizedRole === "trainer"
+        ...(canAccessTrainerPortal(normalizedRole)
           ? [{ href: "/trainer", label: "Trainer" }]
           : []),
-        ...(normalizedRole === "admin"
+        ...(canAccessAdminPortal(normalizedRole)
           ? [{ href: "/admin", label: "Admin" }]
           : []),
       ]

@@ -5,21 +5,17 @@ import {
   getSessionFromCtx,
 } from "better-auth/api";
 import { prismaAdapter } from "better-auth/adapters/prisma";
-// If your Prisma file is located elsewhere, you can change the path
-import { PrismaClient } from "../../generated/prisma/client";
-import { PrismaPg } from "@prisma/adapter-pg";
+import prisma from "./prisma";
 import type { ReactElement } from "react";
-import { Resend } from "resend";
-import { render } from "@react-email/components";
 import { EmailTemplate } from "@/components/emailtemplates/EmailTemplate";
 import { organization } from "better-auth/plugins";
+import { nextCookies } from "better-auth/next-js";
 import { ac, member, trainer, admin } from "./permissions";
 import { ResetPasswordTemplate } from "@/components/emailtemplates/ResetPasswordTemplate";
 import { DeleteAccountTemplate } from "@/components/emailtemplates/DeleteAccountTemplate";
+import { EmailDeliveryError, sendEmail } from "./email";
 
-const resend = new Resend(process.env.RESEND_API_KEY);
-
-async function sendEmailSafe({
+async function sendAuthEmail({
   to,
   subject,
   react,
@@ -28,33 +24,17 @@ async function sendEmailSafe({
   subject: string;
   react: ReactElement;
 }): Promise<void> {
-  const from = `FitnessApp <${
-    process.env.NODE_ENV === "development"
-      ? "onboarding@resend.dev"
-      : "henry@fitnessmgmt.tech"
-  }>`;
-
   try {
-    const html = await render(react);
-    const { error } = await resend.emails.send({
-      from,
-      to,
-      subject,
-      html,
-    });
-    if (error) {
-      console.error("Failed to send email:", error);
-    }
+    await sendEmail({ to, subject, react });
   } catch (error) {
-    console.error("Failed to send email:", error);
+    if (error instanceof EmailDeliveryError) {
+      throw new APIError("SERVICE_UNAVAILABLE", {
+        message: "Unable to send email right now. Please try again later.",
+      });
+    }
+    throw error;
   }
 }
-
-const adapter = new PrismaPg({
-  connectionString: process.env.DATABASE_URL,
-});
-
-const prisma = new PrismaClient({ adapter });
 
 // A preview deployment answers on its own hosts, not on BETTER_AUTH_URL. List
 // them exactly: a *.vercel.app wildcard would trust every site on Vercel.
@@ -76,6 +56,7 @@ export const auth = betterAuth({
         admin,
       },
     }),
+    nextCookies(),
   ],
   baseURL: previewHosts.length
     ? { allowedHosts: previewHosts, fallback: `https://${previewHosts[0]}` }
@@ -160,7 +141,7 @@ export const auth = betterAuth({
       enabled: true,
       sendDeleteAccountVerification: async ({ user, url }) => {
         const name = user.name.split(" ")[0];
-        await sendEmailSafe({
+        await sendAuthEmail({
           to: user.email,
           subject: "Delete your account",
           react: DeleteAccountTemplate({
@@ -177,7 +158,7 @@ export const auth = betterAuth({
     //Users must verify their email after signing up before logging in
     sendResetPassword: async ({ user, url }) => {
       const name = user.name.split(" ")[0];
-      await sendEmailSafe({
+      await sendAuthEmail({
         to: user.email,
         subject: "Reset your password",
         react: ResetPasswordTemplate({
@@ -193,7 +174,7 @@ export const auth = betterAuth({
       const name = user.name.split(" ")[0];
 
       // Important: In dev mode, Resend only sends to your registered email address
-      await sendEmailSafe({
+      await sendAuthEmail({
         to: user.email,
         subject: "Verify your email address",
         react: EmailTemplate({
@@ -296,18 +277,23 @@ export const auth = betterAuth({
     user: {
       update: {
         after: async (user) => {
-          // Keep Member.email synchronized when a verified email change updates User.email
-          await prisma.member.updateMany({
-            where: { userId: user.id },
-            data: { email: user.email },
-          });
+          // Keep Member.email and linked Trainer.email synchronized on verified email changes
+          await Promise.all([
+            prisma.member.updateMany({
+              where: { userId: user.id },
+              data: { email: user.email },
+            }),
+            prisma.trainer.updateMany({
+              where: { userId: user.id },
+              data: { email: user.email },
+            }),
+          ]);
         },
       },
     },
     session: {
       create: {
         before: async (session) => {
-          // Look up the user's organization from their Member record
           const member = await prisma.member.findUnique({
             where: { userId: session.userId },
             select: { organizationId: true },

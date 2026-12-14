@@ -1,13 +1,13 @@
 export const dynamic = "force-dynamic";
 import { Login } from "./SigninForm";
 import { redirect } from "next/navigation";
-import { getSession } from "@/lib/actions";
+import { getPostAuthRedirectPath, getSession } from "@/lib/server-queries";
 
 export default async function SigninPage() {
   const session = await getSession();
 
   if (session) {
-    redirect("/member");
+    redirect(await getPostAuthRedirectPath());
   }
 
   return (
