@@ -9,7 +9,7 @@ Drive the `fitness-mgmt` Next.js application (`fitness/`) end-to-end as a real u
 
 If `bun` is not on `PATH`, install it in a scratch directory (`npm install --prefix <dir> bun`) and add `<dir>/node_modules/.bin`.
 
-All helper invocations below assume the repository root as current working directory and Node 22+ on `PATH` (use `/Users/henrlee/.local/share/node/node-v24.24.0-darwin-arm64/bin` if your default `node` is older).
+All helper invocations below assume the repository root as current working directory.
 
 ## Launch
 
@@ -110,15 +110,3 @@ Stop only the exact process groups recorded in `/tmp/verify-fitness-<run-id>/sta
 ```
 
 Confirm `"evidencePreserved": true` in the JSON output and inspect saved files in `/tmp/verify-fitness-evidence/<run-id>/`. Run `cleanup` after failed runs too so no ports or temp profiles remain.
-
-## Helpers
-
-The single executable entrypoint is `.agents/skills/verify-fitness/scripts/verify-fitness`, backed by `./lib/stack.mjs` and `./lib/cdp.mjs`:
-
-- `verify-fitness launch --run-id <id> [--app-dir <path>] [--port <n>] [--db-port <n>] [--cdp-port <n>] [--evidence-dir <dir>] [--tz <IANA>] [--no-seed] [--database-url <url> [--allow-remote-db]]`
-- `verify-fitness doctor --run-id <id>`
-- `verify-fitness browser <goto|login|reset-session|click|fill|press|wait|snapshot|screenshot|eval> --run-id <id> ...`
-- `verify-fitness api --run-id <id> --method <METHOD> --path </api/...> [--as <member|member2|trainer|admin|anon>] [--body <json>] [--ip <ip>]`
-- `verify-fitness db --run-id <id> --sql <query>`
-- `verify-fitness cleanup --run-id <id>`
-- Run `.agents/skills/verify-fitness/scripts/verify-fitness --help` for full option lists.
