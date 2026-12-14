@@ -48,7 +48,7 @@ export const Login = () => {
       email: "",
       password: "",
     },
-    mode: "onBlur",
+    mode: "onTouched",
   });
 
   const router = useRouter();

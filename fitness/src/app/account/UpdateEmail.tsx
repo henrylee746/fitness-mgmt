@@ -27,7 +27,7 @@ export const UpdateEmail = () => {
     defaultValues: {
       newEmail: "",
     },
-    mode: "onBlur",
+    mode: "onTouched",
   });
 
   useEffect(() => {

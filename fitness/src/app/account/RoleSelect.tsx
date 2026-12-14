@@ -21,7 +21,7 @@ export const RoleSelect = ({ userId }: { userId: string }) => {
   const form = useForm<FormData>({
     resolver: zodResolver(formSchema),
     defaultValues: { role: "admin" },
-    mode: "onBlur",
+    mode: "onTouched",
   });
 
   const handleSubmit = async (data: FormData) => {

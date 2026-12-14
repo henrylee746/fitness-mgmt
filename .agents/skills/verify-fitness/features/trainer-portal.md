@@ -58,6 +58,16 @@ v browser eval --expr 'document.querySelector("#member-lookup").innerText'
 v browser screenshot --path /tmp/verify-fitness-evidence/verify-1/trainer.png --full-page
 ```
 
+- **Search a member with no check-ins.** `Current`, `Target` and `Remaining` all show `—`.
+
+```bash
+v browser fill --placeholder "Search by first or last name" --value Morgan
+v browser wait --selector '#member-lookup button[type=submit]:not([disabled])'
+v browser click --role button --name "Search"
+v browser wait --text "morgan.admin@verify.test"
+v browser eval --expr 'document.querySelector("#member-lookup").innerText'
+```
+
 - **Search with no match.** `No matching members found`.
 
 ```bash
@@ -70,6 +80,5 @@ v browser wait --text "No matching members found"
 ## Gotchas
 
 - `MemberSearch` disables `Search` for 3 seconds after each search.
-- A member with no check-ins (search `Morgan`) shows `—` for both weights and `On target`. That last label is an app bug, not a passing state.
 - `"MemberInfo"` backs the search. If `launch` did not create the view, the search returns `500`.
 - The role is read on each request, so changing `"member"."role"` with `db` applies on the next page load.

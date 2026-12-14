@@ -65,7 +65,7 @@ export const ProfileManagement = ({
       firstName: undefined,
       lastName: undefined,
     },
-    mode: "onBlur",
+    mode: "onTouched",
   });
 
   const fitnessForm = useForm<FitnessFormData>({
@@ -74,7 +74,7 @@ export const ProfileManagement = ({
       currWeight: initialValues?.currWeight ?? 0,
       weightTarget: initialValues?.weightTarget ?? 0,
     },
-    mode: "onBlur",
+    mode: "onTouched",
   });
 
   const onSubmit = async (data: FormData) => {

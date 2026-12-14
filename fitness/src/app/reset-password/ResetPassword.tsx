@@ -45,7 +45,7 @@ export const ResetPasswordForm = () => {
       password: "",
       confirmPassword: "",
     },
-    mode: "onBlur",
+    mode: "onTouched",
   });
 
   const onSubmit = async (data: z.infer<typeof formSchema>) => {

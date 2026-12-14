@@ -125,7 +125,7 @@ export const SignupForm: React.FC = () => {
       email: "",
       password: "",
     },
-    mode: "onBlur",
+    mode: "onTouched",
   });
 
   const [firstName, lastName, email, password] = useWatch({
