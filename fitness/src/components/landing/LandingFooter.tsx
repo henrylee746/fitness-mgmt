@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
+import { getRoleHomePath } from "@/lib/roles";
 
 interface LandingFooterProps {
   isAuthenticated: boolean;
@@ -9,12 +10,7 @@ interface LandingFooterProps {
 }
 
 export function LandingFooter({ isAuthenticated, role }: LandingFooterProps) {
-  const portalHref =
-    role?.toLowerCase() === "admin"
-      ? "/admin"
-      : role?.toLowerCase() === "trainer"
-        ? "/trainer"
-        : "/member";
+  const portalHref = getRoleHomePath(role);
 
   return (
     <footer className="w-full bg-[var(--dash-bg)]">

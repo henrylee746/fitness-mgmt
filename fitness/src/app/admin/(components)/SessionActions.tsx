@@ -207,6 +207,11 @@ const editSchema = z.object({
     .number({ message: "Capacity is required" })
     .int({ message: "Capacity must be a whole number" })
     .min(1, { message: "Capacity must be at least 1" }),
+  durationMinutes: z
+    .number({ message: "Duration is required" })
+    .int({ message: "Duration must be a whole number" })
+    .min(1, { message: "Duration must be at least 1 minute" })
+    .max(480, { message: "Duration must be 480 minutes or less" }),
   trainerId: z.string().min(1, { message: "Trainer is required" }),
   roomId: z.string().min(1, { message: "Room is required" }),
   date: z.string().min(1, { message: "Date is required" }),
@@ -223,6 +228,7 @@ function editDefaults(session: ClassSessionWithRoomAndTrainer): EditData {
   return {
     sessionName: session.name,
     capacity: session.capacity,
+    durationMinutes: session.durationMinutes ?? 60,
     trainerId: String(session.trainerId),
     roomId: String(session.roomId),
     date: `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`,
@@ -259,6 +265,7 @@ function EditDialog({
     formData.append("sessionId", String(session.id));
     formData.append("sessionName", data.sessionName);
     formData.append("capacity", String(data.capacity));
+    formData.append("durationMinutes", String(data.durationMinutes));
     formData.append("trainerId", data.trainerId);
     formData.append("roomId", data.roomId);
     formData.append("date", data.date);
@@ -340,6 +347,20 @@ function EditDialog({
               {fieldError("capacity")}
             </div>
             <div className="space-y-1.5">
+              <Label htmlFor={id("duration")} className={fieldLabel}>
+                Duration (min)
+              </Label>
+              <Input
+                {...form.register("durationMinutes", { valueAsNumber: true })}
+                id={id("duration")}
+                type="number"
+                min={1}
+                max={480}
+                className={dashInputClass}
+              />
+              {fieldError("durationMinutes")}
+            </div>
+            <div className="space-y-1.5 col-span-2">
               <Label htmlFor={id("trainer")} className={fieldLabel}>
                 Trainer
               </Label>

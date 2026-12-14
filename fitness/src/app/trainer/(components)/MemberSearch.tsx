@@ -133,10 +133,11 @@ export const MemberSearch = () => {
         ) : results.length > 0 ? (
           <ul className="space-y-3">
             {results.map((member) => {
-              const delta =
-                member.weight === null || member.weightGoal === null
-                  ? null
-                  : member.weightGoal - member.weight;
+              const hasMetrics =
+                member.weight !== null && member.weightGoal !== null;
+              const delta = hasMetrics
+                ? member.weightGoal! - member.weight!
+                : null;
               return (
                 <li
                   key={member.email}
@@ -176,13 +177,15 @@ export const MemberSearch = () => {
                         className="text-[14px] font-mono font-medium tabular-nums mt-0.5"
                         style={{
                           color:
-                            delta === 0
-                              ? "var(--dash-positive)"
-                              : "var(--dash-accent-ink)",
+                            delta === null
+                              ? "var(--dash-text-muted)"
+                              : delta === 0
+                                ? "var(--dash-positive)"
+                                : "var(--dash-accent-ink)",
                         }}
                       >
                         {delta === null
-                          ? "—"
+                          ? "No metrics"
                           : delta === 0
                             ? "On target"
                             : `${delta > 0 ? "+" : ""}${delta} lbs`}

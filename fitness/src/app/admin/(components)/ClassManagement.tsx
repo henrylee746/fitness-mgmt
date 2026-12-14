@@ -31,13 +31,16 @@ import {
 
 const formSchema = z
   .object({
-    sessionName: z.string().min(1, { message: "Session name is required" }),
+    sessionName: z.string().trim().min(1, { message: "Session name is required" }),
     capacity: z
       .number({ message: "Capacity is required" })
-      .min(1, { message: "Capacity is required" })
-      .max(20, {
-        message: "Largest room capacity is 20. Enter a capacity of 20 or less.",
-      }),
+      .int({ message: "Capacity must be a whole number" })
+      .min(1, { message: "Capacity is required" }),
+    durationMinutes: z
+      .number({ message: "Duration is required" })
+      .int({ message: "Duration must be a whole number" })
+      .min(1, { message: "Duration must be at least 1 minute" })
+      .max(480, { message: "Duration must be 480 minutes or less" }),
     trainer: z.string().min(1, { message: "Trainer is required" }),
     date: z.string().min(1, { message: "Date is required" }),
     time: z.string().min(1, { message: "Time is required" }),
@@ -71,6 +74,7 @@ export const ClassManagement = ({
     defaultValues: {
       sessionName: "",
       capacity: 0,
+      durationMinutes: 60,
       trainer: "",
       date: "",
       time: "",
@@ -85,6 +89,7 @@ export const ClassManagement = ({
     const formData = new FormData();
     formData.append("sessionName", data.sessionName);
     formData.append("capacity", data.capacity.toString());
+    formData.append("durationMinutes", data.durationMinutes.toString());
     formData.append("trainer", data.trainer);
     formData.append("date", data.date);
     formData.append("time", data.time);
@@ -154,28 +159,57 @@ export const ClassManagement = ({
             ) : null}
           </div>
 
-          <div className="space-y-1.5">
-            <Label
-              htmlFor="capacity"
-              className="text-[13px] font-normal text-[var(--dash-text-secondary)]"
-            >
-              Capacity
-            </Label>
-            <Input
-              {...form.register("capacity", { valueAsNumber: true })}
-              id="capacity"
-              type="number"
-              inputMode="numeric"
-              placeholder="15"
-              name="capacity"
-              required
-              className={`${dashInputClass} font-mono tabular-nums`}
-            />
-            {form.formState.errors.capacity ? (
-              <p className="text-[12px] text-[var(--dash-negative)]">
-                {form.formState.errors.capacity.message}
-              </p>
-            ) : null}
+          <div className="grid grid-cols-2 gap-3">
+            <div className="space-y-1.5">
+              <Label
+                htmlFor="capacity"
+                className="text-[13px] font-normal text-[var(--dash-text-secondary)]"
+              >
+                Capacity
+              </Label>
+              <Input
+                {...form.register("capacity", { valueAsNumber: true })}
+                id="capacity"
+                type="number"
+                inputMode="numeric"
+                min={1}
+                placeholder="15"
+                name="capacity"
+                required
+                className={`${dashInputClass} font-mono tabular-nums`}
+              />
+              {form.formState.errors.capacity ? (
+                <p className="text-[12px] text-[var(--dash-negative)]">
+                  {form.formState.errors.capacity.message}
+                </p>
+              ) : null}
+            </div>
+
+            <div className="space-y-1.5">
+              <Label
+                htmlFor="durationMinutes"
+                className="text-[13px] font-normal text-[var(--dash-text-secondary)]"
+              >
+                Duration (min)
+              </Label>
+              <Input
+                {...form.register("durationMinutes", { valueAsNumber: true })}
+                id="durationMinutes"
+                type="number"
+                inputMode="numeric"
+                min={1}
+                max={480}
+                placeholder="60"
+                name="durationMinutes"
+                required
+                className={`${dashInputClass} font-mono tabular-nums`}
+              />
+              {form.formState.errors.durationMinutes ? (
+                <p className="text-[12px] text-[var(--dash-negative)]">
+                  {form.formState.errors.durationMinutes.message}
+                </p>
+              ) : null}
+            </div>
           </div>
 
           <div className="space-y-1.5">

@@ -3,6 +3,7 @@ import React, { useState } from "react";
 import { LuEye, LuEyeOff } from "react-icons/lu";
 import { FaGoogle } from "react-icons/fa";
 import { authClient } from "@/lib/auth-client";
+import { getPostAuthRedirectPath } from "@/lib/actions";
 import { toast } from "sonner";
 import { useRouter } from "next/navigation";
 import { Loader } from "@/components/ui/loader";
@@ -64,9 +65,15 @@ export const Login = () => {
         onRequest: () => {
           form.clearErrors();
         },
-        onSuccess: (response) => {
+        onSuccess: async (response) => {
           toast.success(`Welcome back, ${response.data?.user.name}`);
-          router.push("/member");
+          let destination = "/member";
+          try {
+            destination = await getPostAuthRedirectPath();
+          } catch {
+            destination = "/member";
+          }
+          router.push(destination);
           form.reset();
         },
         onError: (error) => {
@@ -82,7 +89,7 @@ export const Login = () => {
     await authClient.signIn.social(
       {
         provider: "google",
-        callbackURL: "/member",
+        callbackURL: "/signin",
         //Redirect to onboarding page if user is new
         newUserCallbackURL: "/onboarding",
       },

@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import { authClient, setSigningOut } from "@/lib/auth-client";
 import { SessionGuard } from "@/components/SessionGuard";
+import { canAccessAdminPortal, canAccessTrainerPortal } from "@/lib/roles";
 import { cn } from "@/lib/utils";
 
 export type DashboardRoute = "member" | "trainer" | "admin";
@@ -90,7 +91,7 @@ export function DashboardShell({
     icon: typeof Activity;
   }> = [{ id: "member", label: "Member", href: "/member", icon: Activity }];
 
-  if (normalizedRole === "trainer") {
+  if (canAccessTrainerPortal(normalizedRole)) {
     workspaceItems.push({
       id: "trainer",
       label: "Trainer",
@@ -99,7 +100,7 @@ export function DashboardShell({
     });
   }
 
-  if (normalizedRole === "admin") {
+  if (canAccessAdminPortal(normalizedRole)) {
     workspaceItems.push({
       id: "admin",
       label: "Admin",

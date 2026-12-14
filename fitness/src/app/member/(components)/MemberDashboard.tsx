@@ -107,6 +107,8 @@ export const MemberDashboard = ({
                       value={booking.classSession.dateTime}
                       format="dateTime"
                     />
+                    {" · "}
+                    {booking.classSession.durationMinutes}m
                   </span>
                   {tab === "upcoming" && member ? (
                     <CancelBookingButton

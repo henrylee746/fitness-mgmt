@@ -4,6 +4,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { useRouter } from "next/navigation";
 import { registerMember } from "@/lib/actions";
+import { getRoleHomePath } from "@/lib/roles";
 import { RoleRadioGroup } from "../signup/RoleRadioGroup";
 import { Loader } from "@/components/ui/loader";
 import { toast } from "sonner";
@@ -48,13 +49,7 @@ export const OnboardingForm = ({
       if (organizationId) {
         await authClient.organization.setActive({ organizationId });
       }
-      const destination =
-        role === "admin"
-          ? "/admin"
-          : role === "trainer"
-            ? "/trainer"
-            : "/member";
-      router.push(destination);
+      router.push(getRoleHomePath(role));
     } catch (error) {
       form.setError("root.serverError", {
         message:

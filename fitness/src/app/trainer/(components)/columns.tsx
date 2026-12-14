@@ -49,6 +49,8 @@ export const sessionColumns: ColumnDef<ClassSessionWithRoomAndTrainer>[] = [
     cell: ({ row }) => (
       <span className="font-mono text-[12px] tabular-nums text-[var(--dash-text-secondary)]">
         <LocalDate value={row.getValue<Date>("dateTime")} format="dateTime" />
+        {" · "}
+        {row.original.durationMinutes}m
       </span>
     ),
   },

@@ -67,6 +67,8 @@ export const TrainerSchedule = ({
                             value={session.dateTime}
                             format="dateTime"
                           />
+                          {" · "}
+                          {session.durationMinutes}m
                         </span>
                         <span
                           aria-hidden="true"
