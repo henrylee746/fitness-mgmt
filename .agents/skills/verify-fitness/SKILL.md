@@ -95,7 +95,7 @@ Capture both an ARIA snapshot (which includes the accessibility tree, current UR
 
 Proof standards:
 
-- A change under `prisma/migrations/` is not verified solely by this harness, which pushes `schema.prisma` to an empty database. Also run `cd fitness && bun test` to verify full migration replay against populated tables, triggers, `CHECK` and `btree_gist` exclusion constraints, and `bun prisma/seed.ts`. The Vercel build does not run migrations either, so apply them to production with `prisma migrate deploy` before the code that needs them is merged.
+- A change under `prisma/migrations/` is not verified solely by this harness, which pushes `schema.prisma` to an empty database. Also run `cd fitness && bun test` to verify full migration replay against populated tables, triggers, `CHECK` and `btree_gist` exclusion constraints, and `bun prisma/seed.ts`. The Vercel build runs `prisma migrate deploy` (the `vercel-build` script) before `next build`, so a failed migration fails the deploy. Local `bun run build` does not touch the database.
 - Drive real UI forms, buttons, and HTTP endpoints; do not mutate state solely through `db` and claim UI behavior works.
 - Capture both the action and persisted post-reload state (plus a `verify-fitness db` query confirming stored rows).
 - Check `/tmp/verify-fitness-<run-id>/next.log` and the snapshot's Chrome Console Log section for uncaught exceptions or React hydration errors.
