@@ -1,6 +1,10 @@
 export const dynamic = "force-dynamic";
 
-import { getMember, getSession, getSessions } from "@/lib/actions";
+import {
+  getCurrentMember,
+  getSession,
+  getUpcomingSessions,
+} from "@/lib/server-queries";
 import { Suspense } from "react";
 import { ProfileManagement } from "./(components)/ProfileManagement";
 import { MemberDashboard } from "./(components)/MemberDashboard";
@@ -24,7 +28,8 @@ async function GroupClassLoader({
 }: {
   member: MemberWithBookingsAndMetrics | null;
 }) {
-  const sessions: ClassSessionWithRoomAndTrainer[] = await getSessions();
+  const sessions: ClassSessionWithRoomAndTrainer[] =
+    await getUpcomingSessions();
   return <GroupClass sessions={sessions} member={member} />;
 }
 
@@ -33,9 +38,7 @@ export default async function Members() {
 
   if (!session) unauthorized();
 
-  const member: MemberWithBookingsAndMetrics | null = await getMember(
-    session.user.id,
-  );
+  const member = await getCurrentMember();
 
   if (!member) {
     return (

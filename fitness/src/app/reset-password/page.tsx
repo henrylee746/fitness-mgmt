@@ -1,13 +1,13 @@
 export const dynamic = "force-dynamic";
 import { ResetPasswordForm } from "./ResetPassword";
 import { redirect } from "next/navigation";
-import { getSession } from "@/lib/actions";
+import { getPostAuthRedirectPath, getSession } from "@/lib/server-queries";
 
 export default async function ResetPasswordPage() {
   const session = await getSession();
 
   if (session) {
-    redirect("/member");
+    redirect(await getPostAuthRedirectPath());
   }
 
   return (

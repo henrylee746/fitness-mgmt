@@ -4,11 +4,8 @@ import prisma from "@/lib/prisma";
 import { RoomBooking } from "./(components)/RoomBooking";
 import { ClassManagement } from "./(components)/ClassManagement";
 import { MemberManagement } from "./(components)/MemberManagement";
-import {
-  getActiveMemberRole,
-  getRooms,
-  getSession,
-} from "@/lib/actions";
+import { getRooms, getSession } from "@/lib/server-queries";
+import { canAccessAdminPortal } from "@/lib/roles";
 import { forbidden, unauthorized } from "next/navigation";
 import { DashboardShell } from "@/components/dashboard/DashboardShell";
 import { StatCard } from "@/components/dashboard/DashboardPrimitives";
@@ -16,16 +13,19 @@ import { AdminMemberSummary } from "@/lib/types";
 import { LocalDate } from "@/components/dashboard/LocalDate";
 
 export default async function Admin() {
-  const [session, role] = await Promise.all([
-    getSession(),
-    getActiveMemberRole(),
-  ]);
+  const session = await getSession();
 
   if (!session) unauthorized();
 
-  if (role !== "admin") forbidden();
+  const caller = await prisma.member.findUnique({
+    where: { userId: session.user.id },
+    select: { role: true, organizationId: true },
+  });
 
-  const [sessions, trainers, rooms, adminMember] = await Promise.all([
+  if (!caller || !canAccessAdminPortal(caller.role)) forbidden();
+
+  const [rooms, sessions, trainers, rawMembers] = await Promise.all([
+    getRooms(),
     prisma.classSession.findMany({
       where: {
         dateTime: {
@@ -52,28 +52,21 @@ export default async function Admin() {
         name: "asc",
       },
     }),
-    getRooms(),
-    prisma.member.findUnique({
-      where: { userId: session.user.id },
-      select: { organizationId: true },
+    prisma.member.findMany({
+      where: { organizationId: caller.organizationId },
+      select: {
+        id: true,
+        firstName: true,
+        lastName: true,
+        email: true,
+        role: true,
+        createdAt: true,
+        _count: { select: { bookings: true } },
+      },
+      orderBy: { createdAt: "desc" },
     }),
   ]);
-
-  const members: AdminMemberSummary[] = adminMember
-    ? await prisma.member.findMany({
-        where: { organizationId: adminMember.organizationId },
-        select: {
-          id: true,
-          firstName: true,
-          lastName: true,
-          email: true,
-          role: true,
-          createdAt: true,
-          _count: { select: { bookings: true } },
-        },
-        orderBy: { createdAt: "desc" },
-      })
-    : [];
+  const members = rawMembers as AdminMemberSummary[];
 
   const totalRoomCapacity = rooms.reduce((sum, r) => sum + r.capacity, 0);
   const totalBooked = sessions.reduce(
@@ -93,7 +86,7 @@ export default async function Admin() {
   return (
     <DashboardShell
       activeRoute="admin"
-      role={role}
+      role={caller.role}
       user={session.user}
       title="Admin schedule"
       contextMeta={`${sessions.length} ${sessions.length === 1 ? "session" : "sessions"} across ${rooms.length} rooms`}

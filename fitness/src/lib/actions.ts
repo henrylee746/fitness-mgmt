@@ -5,12 +5,28 @@ import { auth } from "@/lib/auth";
 import { revalidatePath } from "next/cache";
 import { headers } from "next/headers";
 import crypto from "node:crypto";
-import {
-  ClassSessionWithRoomAndTrainer,
-  MemberWithBookingsAndMetrics,
-  Room,
-} from "@/lib/types";
 import type { Prisma } from "../../generated/prisma/client";
+import {
+  DEFAULT_ORGANIZATION,
+  canAccessAdminPortal,
+  isAppRole,
+} from "@/lib/roles";
+import {
+  DEFAULT_SESSION_DURATION_MINUTES,
+  findOverlappingPair,
+  getSessionInterval,
+  intervalsOverlap,
+  isValidPgInt4,
+  parseDurationMinutes,
+  parsePositiveInt,
+} from "@/lib/schedule";
+import {
+  getActiveMemberRole as getActiveMemberRoleServer,
+  getPostAuthRedirectPath as getPostAuthRedirectPathServer,
+  getSession,
+} from "@/lib/server-queries";
+
+type ActionResult = { success: boolean; error?: string };
 
 const COOLDOWN_SECONDS = 30;
 const ADVISORY_LOCK_KEYS = {
@@ -29,10 +45,6 @@ function isWithinCooldown(
   return lastTimestamp != null && lastTimestamp.getTime() > cutoff.getTime();
 }
 
-function isValidPgInt4(value: number): boolean {
-  return Number.isInteger(value) && value >= -2147483648 && value <= 2147483647;
-}
-
 async function acquireMemberActionCooldown(
   tx: Prisma.TransactionClient,
   lockNamespace: number,
@@ -44,185 +56,251 @@ async function acquireMemberActionCooldown(
   return isWithinCooldown(lastTimestamp);
 }
 
-function isUniqueConstraintError(error: unknown): boolean {
-  if (!(error instanceof Error)) return false;
-  const msg = error.message.toLowerCase();
-  if (
-    msg.includes("unique constraint") ||
-    msg.includes("uniqueconstraintviolation")
-  ) {
-    return true;
+type PgErrorCause = {
+  kind?: string;
+  originalCode?: string;
+  originalMessage?: string;
+  constraint?: string;
+};
+
+function getPgErrorInfo(error: unknown) {
+  if (!(error instanceof Error)) {
+    return { message: "", code: undefined, kind: undefined, constraint: "" };
   }
-  const cause = (
-    error as {
-      cause?: {
-        kind?: string;
-        originalCode?: string;
-        originalMessage?: string;
-      };
-    }
-  ).cause;
+  const errObj = error as Error & { code?: string; cause?: PgErrorCause };
+  const cause = errObj.cause;
+  return {
+    message: `${errObj.message} ${cause?.originalMessage ?? ""}`.toLowerCase(),
+    code: cause?.originalCode ?? errObj.code,
+    kind: cause?.kind,
+    constraint: cause?.constraint?.toLowerCase() ?? "",
+  };
+}
+
+function isUniqueConstraintError(error: unknown): boolean {
+  const info = getPgErrorInfo(error);
   return (
-    cause?.kind === "UniqueConstraintViolation" ||
-    cause?.originalCode === "23505" ||
-    Boolean(cause?.originalMessage?.toLowerCase().includes("unique constraint")) ||
-    (error as { code?: string }).code === "P2002"
+    info.code === "23505" ||
+    info.code === "P2002" ||
+    info.kind === "UniqueConstraintViolation" ||
+    info.message.includes("unique constraint") ||
+    info.message.includes("uniqueconstraintviolation")
   );
 }
 
-async function requireAdmin(): Promise<{ success: false; error: string } | null> {
+function isExclusionConstraintError(error: unknown): boolean {
+  const info = getPgErrorInfo(error);
+  return (
+    info.code === "23P01" ||
+    info.message.includes("exclusion constraint") ||
+    info.message.includes("conflicting key value violates exclusion")
+  );
+}
+
+function isCapacityTriggerError(error: unknown): boolean {
+  return getPgErrorInfo(error).message.includes("cannot exceed room capacity");
+}
+
+function isCheckConstraintError(error: unknown): boolean {
+  const info = getPgErrorInfo(error);
+  return info.code === "23514" || info.message.includes("check constraint");
+}
+
+function mapSessionWriteError(error: unknown, fallback: string): ActionResult {
+  const info = getPgErrorInfo(error);
+  if (isCapacityTriggerError(error)) {
+    return {
+      success: false,
+      error: "Session capacity cannot exceed room capacity",
+    };
+  }
+  if (isExclusionConstraintError(error)) {
+    if (
+      info.constraint.includes("trainer") ||
+      info.message.includes("class_session_no_trainer_overlap")
+    ) {
+      return {
+        success: false,
+        error: "Trainer is already scheduled during this time",
+      };
+    }
+    return {
+      success: false,
+      error: "Room is already booked during this time",
+    };
+  }
+  if (isCheckConstraintError(error)) {
+    return { success: false, error: "Invalid session details" };
+  }
+  return { success: false, error: fallback };
+}
+
+async function requireAdmin(): Promise<
+  { userId: string } | { error: ActionResult }
+> {
   const session = await getSession();
   if (!session?.user?.id) {
-    return { success: false, error: "Unauthorized" };
+    return { error: { success: false, error: "Unauthorized" } };
   }
-  if ((await getActiveMemberRole()) !== "admin") {
-    return { success: false, error: "Forbidden: admin access required" };
+  const role = await getActiveMemberRoleServer();
+  if (!canAccessAdminPortal(role)) {
+    return {
+      error: { success: false, error: "Forbidden: admin access required" },
+    };
   }
-  return null;
+  return { userId: session.user.id };
 }
 
 /* Returns the distinct class session ids, or null if any entry is not a positive int4 */
 function parseSessionIds(entries: FormDataEntryValue[]): number[] | null {
-  const ids = entries.map((entry) =>
-    typeof entry === "string" && /^\s*\d+\s*$/.test(entry) ? Number(entry) : NaN,
-  );
-  return ids.every((id) => isValidPgInt4(id) && id > 0) ? [...new Set(ids)] : null;
+  const ids = entries.map((entry) => parsePositiveInt(entry) ?? NaN);
+  return ids.every((id) => isValidPgInt4(id) && id > 0)
+    ? [...new Set(ids)]
+    : null;
 }
 
-/*
- * @returns The session object
- * @throws An error if the session cannot be loaded
- */
-export async function getSession() {
-  try {
-    const session = await auth.api.getSession({
-      headers: await headers(),
-    });
-    return session;
-  } catch {
-    throw new Error("Failed to load session");
-  }
+type ConflictRow = {
+  id: number;
+  name: string;
+};
+
+async function findRoomConflict(
+  tx: Prisma.TransactionClient,
+  roomId: number,
+  start: Date,
+  end: Date,
+  excludeSessionId?: number,
+): Promise<ConflictRow | null> {
+  const rows =
+    excludeSessionId !== undefined
+      ? await tx.$queryRaw<ConflictRow[]>`
+          SELECT "id", "name"
+          FROM "class_session"
+          WHERE "roomId" = ${roomId}
+            AND "id" <> ${excludeSessionId}
+            AND class_session_time_range("dateTime", "durationMinutes")
+                && tsrange(CAST(${start} AS TIMESTAMP(3)), CAST(${end} AS TIMESTAMP(3)), '[)')
+          LIMIT 1
+        `
+      : await tx.$queryRaw<ConflictRow[]>`
+          SELECT "id", "name"
+          FROM "class_session"
+          WHERE "roomId" = ${roomId}
+            AND class_session_time_range("dateTime", "durationMinutes")
+                && tsrange(CAST(${start} AS TIMESTAMP(3)), CAST(${end} AS TIMESTAMP(3)), '[)')
+          LIMIT 1
+        `;
+  return rows[0] ?? null;
 }
 
-/*
- * @returns The rooms object, array of Room objects
- * @throws An error if the rooms cannot be fetched
- */
-export async function getRooms(): Promise<Room[]> {
-  try {
-    const rooms = await prisma.room.findMany({
-      orderBy: {
-        id: "asc",
-      },
-    });
-    return rooms;
-  } catch {
-    throw new Error("Failed to get rooms");
-  }
+async function findTrainerConflict(
+  tx: Prisma.TransactionClient,
+  trainerId: number,
+  start: Date,
+  end: Date,
+  excludeSessionId?: number,
+): Promise<ConflictRow | null> {
+  const rows =
+    excludeSessionId !== undefined
+      ? await tx.$queryRaw<ConflictRow[]>`
+          SELECT "id", "name"
+          FROM "class_session"
+          WHERE "trainerId" = ${trainerId}
+            AND "id" <> ${excludeSessionId}
+            AND class_session_time_range("dateTime", "durationMinutes")
+                && tsrange(CAST(${start} AS TIMESTAMP(3)), CAST(${end} AS TIMESTAMP(3)), '[)')
+          LIMIT 1
+        `
+      : await tx.$queryRaw<ConflictRow[]>`
+          SELECT "id", "name"
+          FROM "class_session"
+          WHERE "trainerId" = ${trainerId}
+            AND class_session_time_range("dateTime", "durationMinutes")
+                && tsrange(CAST(${start} AS TIMESTAMP(3)), CAST(${end} AS TIMESTAMP(3)), '[)')
+          LIMIT 1
+        `;
+  return rows[0] ?? null;
+}
+
+type MemberConflictRow = {
+  firstName: string;
+  lastName: string;
+  otherName: string;
+};
+
+async function findBookedMemberConflict(
+  tx: Prisma.TransactionClient,
+  sessionId: number,
+  start: Date,
+  end: Date,
+): Promise<MemberConflictRow | null> {
+  const rows = await tx.$queryRaw<MemberConflictRow[]>`
+    SELECT m."firstName", m."lastName", other."name" AS "otherName"
+    FROM "Booking" AS b_target
+    JOIN "Booking" AS b_other
+      ON b_other."memberId" = b_target."memberId"
+      AND b_other."classSessionId" <> b_target."classSessionId"
+    JOIN "class_session" AS other
+      ON other."id" = b_other."classSessionId"
+    JOIN "member" AS m
+      ON m."id" = b_target."memberId"
+    WHERE b_target."classSessionId" = ${sessionId}
+      AND class_session_time_range(other."dateTime", other."durationMinutes")
+          && tsrange(CAST(${start} AS TIMESTAMP(3)), CAST(${end} AS TIMESTAMP(3)), '[)')
+    LIMIT 1
+  `;
+  return rows[0] ?? null;
+}
+
+async function ensureLinkedTrainer(
+  tx: Prisma.TransactionClient,
+  user: {
+    userId: string;
+    firstName: string;
+    lastName: string;
+    email: string;
+  },
+): Promise<void> {
+  const byUserId = await tx.trainer.findUnique({
+    where: { userId: user.userId },
+    select: { id: true },
+  });
+  if (byUserId) return;
+
+  const byEmail = await tx.trainer.findFirst({
+    where: { email: { equals: user.email, mode: "insensitive" } },
+    select: { id: true },
+  });
+  if (byEmail) return;
+
+  const displayName =
+    `${user.firstName} ${user.lastName}`.trim() || user.email;
+  await tx.trainer.create({
+    data: {
+      userId: user.userId,
+      name: displayName,
+      email: user.email,
+    },
+  });
+}
+
+function revalidatePortals() {
+  revalidatePath("/account");
+  revalidatePath("/admin");
+  revalidatePath("/trainer");
+  revalidatePath("/member");
 }
 
 /*
  * @returns The active member role or null if no role is found
  */
 export async function getActiveMemberRole(): Promise<string | null> {
-  try {
-    const member = await auth.api.getActiveMemberRole({
-      headers: await headers(),
-    });
-    return member?.role ?? null;
-  } catch {
-    return null;
-  }
+  return getActiveMemberRoleServer();
 }
 
-/*
- * @param userId - The user id
- * @returns True if a Member record exists, false otherwise
- */
-export async function isMember(userId: string): Promise<boolean> {
-  try {
-    const member = await prisma.member.findUnique({
-      where: { userId },
-      select: { id: true },
-    });
-    return member !== null;
-  } catch {
-    return false;
-  }
+export async function getPostAuthRedirectPath(): Promise<string> {
+  return getPostAuthRedirectPathServer();
 }
-
-/*
- * @param userId - The user id
- * @returns The member object
- * @throws An error if the member cannot be fetched
- */
-export async function getMember(
-  userId: string,
-): Promise<MemberWithBookingsAndMetrics | null> {
-  try {
-    const member = await prisma.member.findUnique({
-      where: { userId },
-      include: {
-        metrics: {
-          orderBy: { timestamp: "desc" },
-        },
-        bookings: {
-          include: {
-            classSession: {
-              include: {
-                room: true,
-                trainer: true,
-              },
-            },
-          },
-          orderBy: {
-            classSession: {
-              dateTime: "asc",
-            },
-          },
-        },
-      },
-    });
-    if (!member) return null;
-    return {
-      ...member,
-      metrics: [...member.metrics].reverse(),
-    };
-  } catch {
-    throw new Error("Failed to get member");
-  }
-}
-
-/*
- * @returns The sessions object (ClassSessionWithRoomAndTrainer[])
- * @throws An error if the sessions cannot be fetched
- */
-export async function getSessions(): Promise<ClassSessionWithRoomAndTrainer[]> {
-  try {
-    const sessions = await prisma.classSession.findMany({
-      where: {
-        dateTime: {
-          gte: new Date(),
-        },
-      },
-      orderBy: {
-        dateTime: "asc",
-      },
-      include: {
-        room: true,
-        trainer: true,
-        _count: {
-          select: { bookings: true },
-        },
-      },
-    });
-    return sessions;
-  } catch {
-    throw new Error("Failed to get sessions");
-  }
-}
-
-const VALID_ROLES = ["member", "trainer", "admin"] as const;
 
 /* Roles a person may give themselves, at signup or later from /account */
 function selfAssignableRoles(): string[] {
@@ -241,17 +319,14 @@ function selfAssignableRoles(): string[] {
 export async function updateRole(
   role: string,
   userId: string,
-): Promise<{ success: boolean; error?: string }> {
+): Promise<ActionResult> {
   try {
     const session = await getSession();
     if (!session) {
       return { success: false, error: "Unauthorized" };
     }
 
-    if (
-      typeof role !== "string" ||
-      !(VALID_ROLES as readonly string[]).includes(role)
-    ) {
+    if (!isAppRole(role)) {
       return { success: false, error: "Invalid role" };
     }
 
@@ -259,114 +334,90 @@ export async function updateRole(
       return { success: false, error: "Invalid user" };
     }
 
-    const callerRole = await getActiveMemberRole();
+    const caller = await prisma.member.findUnique({
+      where: { userId: session.user.id },
+      select: { role: true },
+    });
+    if (!caller) {
+      return { success: false, error: "Member not found" };
+    }
+
     if (session.user.id !== userId) {
-      if (callerRole !== "admin") {
+      if (!canAccessAdminPortal(caller.role)) {
         return {
           success: false,
           error: "Forbidden: only admins can update another user's role",
         };
       }
-    } else if (callerRole !== "admin" && !selfAssignableRoles().includes(role)) {
+    } else if (
+      !canAccessAdminPortal(caller.role) &&
+      !selfAssignableRoles().includes(role)
+    ) {
       return {
         success: false,
         error: "Forbidden: you cannot give yourself that role",
       };
     }
 
-    const member = await prisma.member.findUnique({
-      where: { userId },
-    });
-    if (!member) {
-      return { success: false, error: "Member not found" };
-    }
-    await prisma.member.update({
-      where: { userId },
-      data: { role },
-    });
-    revalidatePath("/account");
-    revalidatePath("/admin");
-    revalidatePath("/trainer");
-    revalidatePath("/member");
-    return { success: true };
-  } catch {
-    return { success: false, error: "Failed to update role" };
-  }
-}
-
-/*
- * @param formData - The form data
- * @returns The success or failure of the update
- * @throws An error if the session room cannot be updated
- */
-export async function updateSessionRoom(
-  formData: FormData,
-): Promise<{ success: boolean; error?: string }> {
-  const authError = await requireAdmin();
-  if (authError) return authError;
-
-  const sessionId = formData.get("sessionId");
-  const roomId = formData.get("roomId");
-
-  if (!sessionId || !roomId) {
-    return { success: false, error: "Missing sessionId or room" };
-  }
-
-  const parsedSessionId = Number(sessionId);
-  const parsedRoomId = Number(roomId);
-  if (!isValidPgInt4(parsedSessionId) || !isValidPgInt4(parsedRoomId)) {
-    return { success: false, error: "Failed to update session room" };
-  }
-
-  try {
     const result = await prisma.$transaction(async (tx) => {
-      // Get current class session to check its capacity
-      const classSession = await tx.classSession.findUnique({
-        where: { id: parsedSessionId },
-        select: { capacity: true },
+      const targetOrg = await tx.member.findUnique({
+        where: { userId },
+        select: { organizationId: true },
       });
-
-      if (!classSession) {
-        return { success: false, error: "Session not found" };
+      if (!targetOrg) {
+        return { success: false, error: "Member not found" };
       }
 
-      const room = await tx.room.findUnique({
-        where: { id: parsedRoomId },
-        select: { capacity: true },
-      });
+      // Serialize role changes per organization so concurrent admin demotions cannot deadlock
+      await tx.$queryRaw`
+        SELECT "id" FROM "organization" WHERE "id" = ${targetOrg.organizationId} FOR UPDATE
+      `;
 
-      if (!room) {
-        return { success: false, error: "Room not found" };
+      const memberRows = await tx.$queryRaw<
+        Array<{
+          id: number;
+          userId: string;
+          firstName: string;
+          lastName: string;
+          email: string;
+          role: string;
+          organizationId: string;
+        }>
+      >`
+        SELECT "id", "userId", "firstName", "lastName", "email", "role", "organizationId"
+        FROM "member"
+        WHERE "userId" = ${userId}
+        FOR UPDATE
+      `;
+      const member = memberRows[0];
+      if (!member) {
+        return { success: false, error: "Member not found" };
       }
 
-      /*Client-side validation
-      but there is also a trigger in the database that will throw an error
-      if the session capacity exceeds the room capacity
-      */
-      if (classSession.capacity > room.capacity) {
-        return {
-          success: false,
-          error: `Session capacity (${classSession.capacity}) cannot exceed room capacity (${room.capacity})`,
-        };
+      if (member.role === "admin" && role !== "admin") {
+        const admins = await tx.$queryRaw<Array<{ id: number }>>`
+          SELECT "id"
+          FROM "member"
+          WHERE "organizationId" = ${member.organizationId}
+            AND "role" = 'admin'
+          ORDER BY "id"
+          FOR UPDATE
+        `;
+        if (admins.length <= 1) {
+          return {
+            success: false,
+            error: "Cannot remove the last admin in the organization",
+          };
+        }
       }
 
-      const now = new Date();
-      const updated = await tx.classSession.updateMany({
-        where: {
-          id: parsedSessionId,
-          updatedAt: { lte: getCooldownCutoff(now) },
-        },
-        data: {
-          roomId: parsedRoomId,
-          updatedAt: now,
-        },
+      await tx.member.update({
+        where: { userId },
+        data: { role },
       });
 
-      if (updated.count === 0) {
-        return {
-          success: false,
-          error: "You must wait 30 seconds between updating a session room",
-        };
+      if (role === "trainer") {
+        await ensureLinkedTrainer(tx, member);
       }
 
       return { success: true };
@@ -376,108 +427,115 @@ export async function updateSessionRoom(
       return result;
     }
 
-    // Re-fetch the table data after updating
-    revalidatePath("/admin");
+    revalidatePortals();
     return { success: true };
   } catch {
-    return { success: false, error: "Failed to update session room" };
+    return { success: false, error: "Failed to update role" };
   }
 }
 
 /*
  * @param formData - The form data
- * @returns The success or failure of the creation
- * @throws An error if the session cannot be created
+ * @returns The success or failure of the update
  */
-export async function createSession(
+export async function updateSessionRoom(
   formData: FormData,
-): Promise<{ success: boolean; error?: string }> {
-  const authError = await requireAdmin();
-  if (authError) return authError;
+): Promise<ActionResult> {
+  const authRes = await requireAdmin();
+  if ("error" in authRes) return authRes.error;
 
-  const sessionName = formData.get("sessionName") as string;
-  const capacity = Number(formData.get("capacity"));
-  const trainerId = formData.get("trainer") as string;
-  const roomId = formData.get("roomId") as string;
-
-  const rawDate = formData.get("date");
-  const rawTime = formData.get("time");
-
-  if (
-    typeof rawDate !== "string" ||
-    typeof rawTime !== "string" ||
-    !rawDate.trim() ||
-    !rawTime.trim()
-  ) {
-    return { success: false, error: "Invalid session date or time" };
-  }
-
-  // The browser sends the instant it computed from the admin's own zone
-  const dateTimeIso = formData.get("dateTimeIso");
-  const datetime =
-    typeof dateTimeIso === "string" && dateTimeIso.trim()
-      ? new Date(dateTimeIso)
-      : new Date(`${rawDate.trim()}T${rawTime.trim()}`);
-
-  if (Number.isNaN(datetime.getTime())) {
-    return { success: false, error: "Invalid session date or time" };
-  }
-  if (datetime <= new Date()) {
-    return { success: false, error: "Session date must be in the future" };
-  }
-
-  let room;
-  try {
-    room = await prisma.room.findUnique({
-      where: { id: Number(roomId) },
-      select: { capacity: true },
-    });
-  } catch {
-    return { success: false, error: "Failed to create session" };
-  }
-
-  if (!room) {
-    return { success: false, error: "Room not found" };
-  }
-
-  /*Client-side validation
-  but there is also a trigger in the database that will throw an error
-  if the session capacity exceeds the room capacity
-  */
-  if (capacity > room.capacity) {
-    return {
-      success: false,
-      error: `Session capacity (${capacity}) cannot exceed room capacity (${room.capacity})`,
-    };
+  const parsedSessionId = parsePositiveInt(formData.get("sessionId"));
+  const parsedRoomId = parsePositiveInt(formData.get("roomId"));
+  if (!parsedSessionId || !parsedRoomId) {
+    return { success: false, error: "Invalid session or room ID" };
   }
 
   try {
-    await prisma.classSession.create({
-      data: {
-        name: sessionName,
-        capacity,
-        trainerId: Number(trainerId),
-        roomId: Number(roomId),
-        dateTime: datetime,
-      },
+    const result = await prisma.$transaction(async (tx) => {
+      const roomRows = await tx.$queryRaw<Array<{ capacity: number }>>`
+        SELECT "capacity"
+        FROM "Room"
+        WHERE "id" = ${parsedRoomId}
+        FOR UPDATE
+      `;
+      const room = roomRows[0];
+      if (!room) {
+        return { success: false, error: "Room not found" };
+      }
+
+      const sessionRows = await tx.$queryRaw<
+        Array<{
+          id: number;
+          capacity: number;
+          dateTime: Date;
+          durationMinutes: number;
+          roomUpdatedAt: Date | null;
+        }>
+      >`
+        SELECT "id", "capacity", "dateTime", "durationMinutes", "roomUpdatedAt"
+        FROM "class_session"
+        WHERE "id" = ${parsedSessionId}
+        FOR UPDATE
+      `;
+      const classSession = sessionRows[0];
+      if (!classSession) {
+        return { success: false, error: "Session not found" };
+      }
+
+      // Trigger check_session_capacity on class_session also enforces this at the DB level
+      if (classSession.capacity > room.capacity) {
+        return {
+          success: false,
+          error: `Session capacity (${classSession.capacity}) cannot exceed room capacity (${room.capacity})`,
+        };
+      }
+
+      const { start, end } = getSessionInterval(
+        classSession.dateTime,
+        classSession.durationMinutes,
+      );
+      const roomConflict = await findRoomConflict(
+        tx,
+        parsedRoomId,
+        start,
+        end,
+        parsedSessionId,
+      );
+      if (roomConflict) {
+        return {
+          success: false,
+          error: `Room is already booked for "${roomConflict.name}" during this time`,
+        };
+      }
+
+      const now = new Date();
+      if (isWithinCooldown(classSession.roomUpdatedAt, getCooldownCutoff(now))) {
+        return {
+          success: false,
+          error: "You must wait 30 seconds between updating a session room",
+        };
+      }
+
+      await tx.classSession.update({
+        where: { id: parsedSessionId },
+        data: {
+          roomId: parsedRoomId,
+          roomUpdatedAt: now,
+        },
+      });
+
+      return { success: true };
     });
-    revalidatePath("/admin");
-  } catch {
-    return { success: false, error: "Failed to create session" };
+
+    if (!result.success) {
+      return result;
+    }
+
+    revalidatePortals();
+    return { success: true };
+  } catch (error) {
+    return mapSessionWriteError(error, "Failed to update session room");
   }
-
-  return { success: true };
-}
-
-type ActionResult = { success: boolean; error?: string };
-
-function parsePositiveInt(value: FormDataEntryValue | null): number | null {
-  if (typeof value !== "string") return null;
-  const trimmed = value.trim();
-  if (!trimmed) return null;
-  const num = Number(trimmed);
-  if (!isValidPgInt4(num) || num < 1) return null;
-  return num;
 }
 
 function parseFutureSessionDate(
@@ -514,12 +572,140 @@ function parseFutureSessionDate(
 }
 
 /*
+ * @param formData - The form data
+ * @returns The success or failure of the creation
+ */
+export async function createSession(formData: FormData): Promise<ActionResult> {
+  const authRes = await requireAdmin();
+  if ("error" in authRes) return authRes.error;
+
+  const rawName = formData.get("sessionName");
+  const sessionName = typeof rawName === "string" ? rawName.trim() : "";
+  if (!sessionName) {
+    return { success: false, error: "Session name is required" };
+  }
+
+  const capacity = parsePositiveInt(formData.get("capacity"));
+  if (!capacity) {
+    return { success: false, error: "Capacity must be a positive integer" };
+  }
+
+  const trainerId = parsePositiveInt(
+    formData.get("trainer") ?? formData.get("trainerId"),
+  );
+  if (!trainerId) {
+    return { success: false, error: "Invalid trainer ID" };
+  }
+
+  const roomId = parsePositiveInt(formData.get("roomId"));
+  if (!roomId) {
+    return { success: false, error: "Invalid room ID" };
+  }
+
+  const durationMinutes = parseDurationMinutes(
+    formData.get("durationMinutes"),
+    DEFAULT_SESSION_DURATION_MINUTES,
+  );
+  if (!durationMinutes) {
+    return {
+      success: false,
+      error: "Duration must be a whole number between 1 and 480 minutes",
+    };
+  }
+
+  const dateResult = parseFutureSessionDate(formData);
+  if ("error" in dateResult) {
+    return { success: false, error: dateResult.error };
+  }
+
+  try {
+    const txResult = await prisma.$transaction(async (tx) => {
+      const roomRows = await tx.$queryRaw<Array<{ capacity: number }>>`
+        SELECT "capacity"
+        FROM "Room"
+        WHERE "id" = ${roomId}
+        FOR UPDATE
+      `;
+      const room = roomRows[0];
+      if (!room) {
+        return { success: false, error: "Room not found" };
+      }
+
+      const trainerRows = await tx.$queryRaw<Array<{ id: number }>>`
+        SELECT "id"
+        FROM "Trainer"
+        WHERE "id" = ${trainerId}
+        FOR UPDATE
+      `;
+      if (!trainerRows[0]) {
+        return { success: false, error: "Trainer not found" };
+      }
+
+      // Trigger check_session_capacity on class_session also enforces this at the DB level
+      if (capacity > room.capacity) {
+        return {
+          success: false,
+          error: `Session capacity (${capacity}) cannot exceed room capacity (${room.capacity})`,
+        };
+      }
+
+      const { start, end } = getSessionInterval(
+        dateResult.date,
+        durationMinutes,
+      );
+      const roomConflict = await findRoomConflict(tx, roomId, start, end);
+      if (roomConflict) {
+        return {
+          success: false,
+          error: `Room is already booked for "${roomConflict.name}" during this time`,
+        };
+      }
+
+      const trainerConflict = await findTrainerConflict(
+        tx,
+        trainerId,
+        start,
+        end,
+      );
+      if (trainerConflict) {
+        return {
+          success: false,
+          error: `Trainer is already scheduled for "${trainerConflict.name}" during this time`,
+        };
+      }
+
+      await tx.classSession.create({
+        data: {
+          name: sessionName,
+          capacity,
+          trainerId,
+          roomId,
+          dateTime: dateResult.date,
+          durationMinutes,
+        },
+      });
+
+      return { success: true };
+    });
+
+    if (!txResult.success) {
+      return txResult;
+    }
+
+    revalidatePortals();
+    return { success: true };
+  } catch (error) {
+    return mapSessionWriteError(error, "Failed to create session");
+  }
+}
+
+/*
  * Updates an existing class session's details, trainer, room, capacity, and schedule.
- * Enforces admin authorization, room capacity bounds, and existing booking counts.
+ * Enforces admin authorization, room capacity bounds, schedule conflicts, room cooldown, and booking counts.
  */
 export async function updateSession(formData: FormData): Promise<ActionResult> {
-  const authError = await requireAdmin();
-  if (authError) return authError;
+  const authRes = await requireAdmin();
+  if ("error" in authRes) return authRes.error;
 
   const sessionId = parsePositiveInt(formData.get("sessionId"));
   if (!sessionId) {
@@ -547,6 +733,20 @@ export async function updateSession(formData: FormData): Promise<ActionResult> {
     return { success: false, error: "Invalid room ID" };
   }
 
+  const rawDuration = formData.get("durationMinutes");
+  const hasDurationField =
+    rawDuration !== null &&
+    !(typeof rawDuration === "string" && rawDuration.trim() === "");
+  const parsedDuration = hasDurationField
+    ? parseDurationMinutes(rawDuration)
+    : null;
+  if (hasDurationField && parsedDuration === null) {
+    return {
+      success: false,
+      error: "Duration must be a whole number between 1 and 480 minutes",
+    };
+  }
+
   const dateResult = parseFutureSessionDate(formData);
   if ("error" in dateResult) {
     return { success: false, error: dateResult.error };
@@ -554,29 +754,49 @@ export async function updateSession(formData: FormData): Promise<ActionResult> {
 
   try {
     const txResult = await prisma.$transaction(async (tx) => {
-      // Booking takes the same row lock, so the count below cannot go stale
-      const rows = await tx.$queryRaw<
-        Array<{ id: number }>
-      >`SELECT "id" FROM "class_session" WHERE "id" = ${sessionId} FOR UPDATE`;
-      if (!rows[0]) {
-        return { success: false, error: "Session not found" };
-      }
-
-      const trainer = await tx.trainer.findUnique({
-        where: { id: trainerId },
-        select: { id: true },
-      });
-      if (!trainer) {
-        return { success: false, error: "Trainer not found" };
-      }
-
-      const room = await tx.room.findUnique({
-        where: { id: roomId },
-        select: { capacity: true },
-      });
+      const roomRows = await tx.$queryRaw<Array<{ capacity: number }>>`
+        SELECT "capacity"
+        FROM "Room"
+        WHERE "id" = ${roomId}
+        FOR UPDATE
+      `;
+      const room = roomRows[0];
       if (!room) {
         return { success: false, error: "Room not found" };
       }
+
+      const trainerRows = await tx.$queryRaw<Array<{ id: number }>>`
+        SELECT "id"
+        FROM "Trainer"
+        WHERE "id" = ${trainerId}
+        FOR UPDATE
+      `;
+      if (!trainerRows[0]) {
+        return { success: false, error: "Trainer not found" };
+      }
+
+      // Booking takes the same row lock, so the count below cannot go stale
+      const rows = await tx.$queryRaw<
+        Array<{
+          id: number;
+          roomId: number;
+          dateTime: Date;
+          durationMinutes: number;
+          roomUpdatedAt: Date | null;
+        }>
+      >`
+        SELECT "id", "roomId", "dateTime", "durationMinutes", "roomUpdatedAt"
+        FROM "class_session"
+        WHERE "id" = ${sessionId}
+        FOR UPDATE
+      `;
+      const existingSession = rows[0];
+      if (!existingSession) {
+        return { success: false, error: "Session not found" };
+      }
+
+      const effectiveDuration =
+        parsedDuration ?? existingSession.durationMinutes;
 
       if (capacity > room.capacity) {
         return {
@@ -595,6 +815,68 @@ export async function updateSession(formData: FormData): Promise<ActionResult> {
         };
       }
 
+      const now = new Date();
+      const roomChanged = roomId !== existingSession.roomId;
+      if (
+        roomChanged &&
+        isWithinCooldown(existingSession.roomUpdatedAt, getCooldownCutoff(now))
+      ) {
+        return {
+          success: false,
+          error: "You must wait 30 seconds between updating a session room",
+        };
+      }
+
+      const { start, end } = getSessionInterval(
+        dateResult.date,
+        effectiveDuration,
+      );
+      const roomConflict = await findRoomConflict(
+        tx,
+        roomId,
+        start,
+        end,
+        sessionId,
+      );
+      if (roomConflict) {
+        return {
+          success: false,
+          error: `Room is already booked for "${roomConflict.name}" during this time`,
+        };
+      }
+
+      const trainerConflict = await findTrainerConflict(
+        tx,
+        trainerId,
+        start,
+        end,
+        sessionId,
+      );
+      if (trainerConflict) {
+        return {
+          success: false,
+          error: `Trainer is already scheduled for "${trainerConflict.name}" during this time`,
+        };
+      }
+
+      const scheduleChanged =
+        dateResult.date.getTime() !== existingSession.dateTime.getTime() ||
+        effectiveDuration !== existingSession.durationMinutes;
+      if (scheduleChanged) {
+        const memberConflict = await findBookedMemberConflict(
+          tx,
+          sessionId,
+          start,
+          end,
+        );
+        if (memberConflict) {
+          return {
+            success: false,
+            error: `Cannot reschedule: booked member ${memberConflict.firstName} ${memberConflict.lastName} has a conflicting session ("${memberConflict.otherName}")`,
+          };
+        }
+      }
+
       await tx.classSession.update({
         where: { id: sessionId },
         data: {
@@ -603,6 +885,8 @@ export async function updateSession(formData: FormData): Promise<ActionResult> {
           trainerId,
           roomId,
           dateTime: dateResult.date,
+          durationMinutes: effectiveDuration,
+          ...(roomChanged ? { roomUpdatedAt: now } : {}),
         },
       });
 
@@ -613,12 +897,10 @@ export async function updateSession(formData: FormData): Promise<ActionResult> {
       return txResult;
     }
 
-    revalidatePath("/admin");
-    revalidatePath("/member");
-    revalidatePath("/trainer");
+    revalidatePortals();
     return { success: true };
-  } catch {
-    return { success: false, error: "Failed to update session" };
+  } catch (error) {
+    return mapSessionWriteError(error, "Failed to update session");
   }
 }
 
@@ -627,8 +909,8 @@ export async function updateSession(formData: FormData): Promise<ActionResult> {
  * Enforces admin authorization.
  */
 export async function deleteSession(formData: FormData): Promise<ActionResult> {
-  const authError = await requireAdmin();
-  if (authError) return authError;
+  const authRes = await requireAdmin();
+  if ("error" in authRes) return authRes.error;
 
   const sessionId = parsePositiveInt(formData.get("sessionId"));
   if (!sessionId) {
@@ -637,14 +919,16 @@ export async function deleteSession(formData: FormData): Promise<ActionResult> {
 
   try {
     const deleted = await prisma.$transaction(async (tx) => {
-      const rows = await tx.$queryRaw<
-        Array<{ id: number }>
-      >`SELECT "id" FROM "class_session" WHERE "id" = ${sessionId} FOR UPDATE`;
+      const rows = await tx.$queryRaw<Array<{ id: number }>>`
+        SELECT "id"
+        FROM "class_session"
+        WHERE "id" = ${sessionId}
+        FOR UPDATE
+      `;
       if (!rows[0]) {
         return false;
       }
 
-      // Booking.classSession does not cascade on delete in schema.prisma
       await tx.booking.deleteMany({
         where: { classSessionId: sessionId },
       });
@@ -658,9 +942,7 @@ export async function deleteSession(formData: FormData): Promise<ActionResult> {
       return { success: false, error: "Session not found" };
     }
 
-    revalidatePath("/admin");
-    revalidatePath("/member");
-    revalidatePath("/trainer");
+    revalidatePortals();
     return { success: true };
   } catch {
     return { success: false, error: "Failed to delete session" };
@@ -685,9 +967,12 @@ export const registerMember = async (
   }
   const userId = session.user.id;
   const email = session.user.email;
-  const firstName = formData.get("firstName") as string;
-  const lastName = formData.get("lastName") as string;
-  const requestedRole = (formData.get("role") as string)?.trim() ?? "";
+  const rawFirst = formData.get("firstName");
+  const rawLast = formData.get("lastName");
+  const firstName = typeof rawFirst === "string" ? rawFirst.trim() : "";
+  const lastName = typeof rawLast === "string" ? rawLast.trim() : "";
+  const rawRole = formData.get("role");
+  const requestedRole = typeof rawRole === "string" ? rawRole.trim() : "";
   const safeAllowedRoles = selfAssignableRoles();
 
   // Intentional: signup allows user-selected roles, constrained by allowlist.
@@ -695,40 +980,54 @@ export const registerMember = async (
     ? requestedRole
     : safeAllowedRoles[0];
 
-  try {
-    // Get or create a default organization for new members
-    // In a multi-tenant application with multiple gyms, this would be passed from the signup form
-    let organization = await prisma.organization.findUnique({
-      where: {
-        slug: "fitnesspro-gym",
-      },
-    });
+  await prisma.$executeRaw`
+    INSERT INTO "organization" ("id", "name", "slug", "createdAt")
+    VALUES (${`org_${crypto.randomUUID()}`}, ${DEFAULT_ORGANIZATION.name}, ${DEFAULT_ORGANIZATION.slug}, NOW())
+    ON CONFLICT ("slug") DO NOTHING
+  `;
+  const organization = await prisma.organization.findUniqueOrThrow({
+    where: { slug: DEFAULT_ORGANIZATION.slug },
+  });
 
-    if (!organization) {
-      await prisma.$executeRaw`
-        INSERT INTO "organization" ("id", "name", "slug")
-        VALUES (${`org_${crypto.randomUUID()}`}, 'Default Organization', 'default-org')
-        ON CONFLICT ("slug") DO NOTHING
-      `;
-      organization = await prisma.organization.findUniqueOrThrow({
-        where: {
-          slug: "default-org",
+  const existing = await prisma.member.findUnique({
+    where: { userId },
+    select: { id: true },
+  });
+  if (existing) {
+    throw new Error("You are already registered as a member");
+  }
+
+  try {
+    await prisma.$transaction(async (tx) => {
+      await tx.member.create({
+        data: {
+          userId,
+          email,
+          firstName,
+          lastName,
+          organizationId: organization.id,
+          role,
         },
       });
-    }
 
-    await prisma.member.create({
-      data: {
-        userId,
-        email,
-        firstName,
-        lastName,
-        organizationId: organization.id,
-        role,
-      },
+      if (role === "trainer") {
+        await ensureLinkedTrainer(tx, {
+          userId,
+          firstName,
+          lastName,
+          email,
+        });
+      }
     });
 
-    revalidatePath("/member", "page");
+    await auth.api
+      .setActiveOrganization({
+        body: { organizationId: organization.id },
+        headers: await headers(),
+      })
+      .catch(() => null);
+
+    revalidatePortals();
     return { organizationId: organization.id, role };
   } catch {
     throw new Error("Failed to register member");
@@ -737,21 +1036,23 @@ export const registerMember = async (
 
 /*
  * @param formData - The form data
- * @returns Void
- * @throws An error if the member cannot be updated
+ * @returns Success or error status
  */
 export const updateMember = async (
   formData: FormData,
-): Promise<{ success: boolean; error?: string }> => {
+): Promise<ActionResult> => {
   const session = await getSession();
   if (!session?.user?.id) {
     return { success: false, error: "Unauthorized" };
   }
-  const userId = session.user.id;
+
   const submittedUserId = formData.get("userId");
   const submittedMemberId = formData.get("memberId");
-  if (submittedUserId && submittedUserId !== userId) {
-    return { success: false, error: "Forbidden: you can only update your own profile" };
+  if (submittedUserId && submittedUserId !== session.user.id) {
+    return {
+      success: false,
+      error: "Forbidden: you can only update your own profile",
+    };
   }
 
   const field = (name: string) => {
@@ -767,52 +1068,69 @@ export const updateMember = async (
     return { success: false, error: "No fields to update" };
 
   const memberUpdateData: Prisma.MemberUpdateManyMutationInput = {};
-
-  // Update Member fields
   if (firstName) memberUpdateData.firstName = firstName;
   if (lastName) memberUpdateData.lastName = lastName;
 
   try {
-    // Ensures row lock, cooldown enforcement, and both updates are atomic
     const result = await prisma.$transaction(async (tx) => {
       const rows = await tx.$queryRaw<
-        Array<{ id: number; firstName: string; lastName: string }>
-      >`SELECT "id", "firstName", "lastName" FROM "member" WHERE "userId" = ${userId} FOR UPDATE`;
+        Array<{
+          id: number;
+          firstName: string;
+          lastName: string;
+          profileUpdatedAt: Date | null;
+        }>
+      >`
+        SELECT "id", "firstName", "lastName", "profileUpdatedAt"
+        FROM "member"
+        WHERE "userId" = ${session.user.id}
+        FOR UPDATE
+      `;
 
       const existingMember = rows[0];
       if (!existingMember) {
         return { success: false, error: "Member not found" };
       }
       if (submittedMemberId && Number(submittedMemberId) !== existingMember.id) {
-        return { success: false, error: "Forbidden: you can only update your own profile" };
+        return {
+          success: false,
+          error: "Forbidden: you can only update your own profile",
+        };
       }
 
       const now = new Date();
-      // Construct full name for User model using the locked member row
-      const updatedFirstName = firstName || existingMember.firstName || "";
-      const updatedLastName = lastName || existingMember.lastName || "";
-
-      const updated = await tx.member.updateMany({
-        where: {
-          userId,
-          updatedAt: { lte: getCooldownCutoff(now) },
-        },
-        data: {
-          ...memberUpdateData,
-          updatedAt: now,
-        },
-      });
-
-      if (updated.count === 0) {
+      if (
+        isWithinCooldown(
+          existingMember.profileUpdatedAt,
+          getCooldownCutoff(now),
+        )
+      ) {
         return {
           success: false,
           error: "You must wait 30 seconds between updating your profile",
         };
       }
 
+      const updatedFirstName = firstName || existingMember.firstName || "";
+      const updatedLastName = lastName || existingMember.lastName || "";
+      const fullName = `${updatedFirstName} ${updatedLastName}`.trim();
+
+      await tx.member.update({
+        where: { userId: session.user.id },
+        data: {
+          ...memberUpdateData,
+          profileUpdatedAt: now,
+        },
+      });
+
       await tx.user.update({
-        where: { id: userId },
-        data: { name: `${updatedFirstName} ${updatedLastName}` },
+        where: { id: session.user.id },
+        data: { name: fullName },
+      });
+
+      await tx.trainer.updateMany({
+        where: { userId: session.user.id },
+        data: { name: fullName },
       });
 
       return { success: true };
@@ -822,7 +1140,7 @@ export const updateMember = async (
       return result;
     }
 
-    revalidatePath("/member", "page");
+    revalidatePortals();
     return { success: true };
   } catch {
     return { success: false, error: "Failed to update member profile" };
@@ -847,17 +1165,15 @@ const parseMetricInt = (value: FormDataEntryValue | null): number | null => {
 
 /*
  * @param formData - The form data
- * @returns Void
- * @throws An error if the metrics cannot be updated
+ * @returns Success or error status
  */
 export const updateMetrics = async (
   formData: FormData,
-): Promise<{ success: boolean; error?: string }> => {
+): Promise<ActionResult> => {
   const session = await getSession();
   if (!session?.user?.id) {
     return { success: false, error: "Unauthorized" };
   }
-
   const member = await prisma.member.findUnique({
     where: { userId: session.user.id },
     select: { id: true },
@@ -933,12 +1249,11 @@ export const updateMetrics = async (
 /*
  * @param formData - The form data
  * @returns The success or failure of the registration
- * @throws An error if the sessions cannot be registered
  */
 export const registerSessions = async (
   _prevState: { success: boolean; error?: string },
   formData: FormData,
-): Promise<{ success: boolean; error?: string }> => {
+): Promise<ActionResult> => {
   const session = await getSession();
   if (!session?.user?.id) {
     return { success: false, error: "Unauthorized" };
@@ -952,7 +1267,10 @@ export const registerSessions = async (
   }
   const submittedMemberId = formData.get("memberId");
   if (submittedMemberId && Number(submittedMemberId) !== member.id) {
-    return { success: false, error: "Forbidden: you can only register sessions for yourself" };
+    return {
+      success: false,
+      error: "Forbidden: you can only register sessions for yourself",
+    };
   }
 
   const entries = formData.getAll("sessionIds");
@@ -986,21 +1304,34 @@ export const registerSessions = async (
       }
 
       // Lock the classes so two members cannot both take the last spot. Id order avoids deadlocks.
-      await tx.$queryRaw`SELECT "id" FROM "class_session" WHERE "id" = ANY(${sessionIds}::int[]) ORDER BY "id" FOR UPDATE`;
+      await tx.$queryRaw`
+        SELECT "id"
+        FROM "class_session"
+        WHERE "id" = ANY(${sessionIds}::int[])
+        ORDER BY "id"
+        FOR UPDATE
+      `;
       const classes = await tx.classSession.findMany({
         where: { id: { in: sessionIds } },
         select: {
+          id: true,
           name: true,
           dateTime: true,
+          durationMinutes: true,
           capacity: true,
           bookings: { select: { memberId: true } },
         },
       });
 
       if (classes.length !== sessionIds.length) {
-        return { success: false, error: "One or more selected sessions were not found" };
+        return {
+          success: false,
+          error: "One or more selected sessions were not found",
+        };
       }
-      if (classes.some((c) => c.bookings.some((b) => b.memberId === member.id))) {
+      if (
+        classes.some((c) => c.bookings.some((b) => b.memberId === member.id))
+      ) {
         return {
           success: false,
           error: "You are already registered for one or more of these sessions",
@@ -1013,6 +1344,50 @@ export const registerSessions = async (
       const full = classes.find((c) => c.bookings.length >= c.capacity);
       if (full) {
         return { success: false, error: `Session "${full.name}" is full` };
+      }
+
+      const selfOverlap = findOverlappingPair(classes);
+      if (selfOverlap) {
+        return {
+          success: false,
+          error: `Selected sessions "${selfOverlap[0].name}" and "${selfOverlap[1].name}" overlap in time`,
+        };
+      }
+
+      const existingBookings = await tx.booking.findMany({
+        where: {
+          memberId: member.id,
+          classSessionId: { notIn: sessionIds },
+        },
+        select: {
+          classSession: {
+            select: {
+              id: true,
+              name: true,
+              dateTime: true,
+              durationMinutes: true,
+            },
+          },
+        },
+      });
+
+      for (const reqClass of classes) {
+        const reqInterval = getSessionInterval(
+          reqClass.dateTime,
+          reqClass.durationMinutes,
+        );
+        for (const existing of existingBookings) {
+          const existingInterval = getSessionInterval(
+            existing.classSession.dateTime,
+            existing.classSession.durationMinutes,
+          );
+          if (intervalsOverlap(reqInterval, existingInterval)) {
+            return {
+              success: false,
+              error: `Session "${reqClass.name}" conflicts with your existing booking "${existing.classSession.name}"`,
+            };
+          }
+        }
       }
 
       for (const classSessionId of sessionIds) {
@@ -1050,7 +1425,7 @@ export const registerSessions = async (
  */
 export async function cancelBooking(
   formData: FormData,
-): Promise<{ success: boolean; error?: string }> {
+): Promise<ActionResult> {
   let session;
   try {
     session = await getSession();
@@ -1067,7 +1442,6 @@ export async function cancelBooking(
       where: { userId: session.user.id },
       select: { id: true },
     });
-
     if (!member) {
       return { success: false, error: "Member not found" };
     }
@@ -1085,50 +1459,49 @@ export async function cancelBooking(
       }
     }
 
-    const rawClassSessionId = formData.get("classSessionId");
-    const classSessionId =
-      typeof rawClassSessionId === "string" && rawClassSessionId.trim() !== ""
-        ? Number(rawClassSessionId)
-        : NaN;
-
-    if (
-      !Number.isSafeInteger(classSessionId) ||
-      classSessionId <= 0 ||
-      classSessionId > 2147483647
-    ) {
+    const classSessionId = parsePositiveInt(formData.get("classSessionId"));
+    if (!classSessionId) {
       return { success: false, error: "Invalid session" };
     }
 
-    const booking = await prisma.booking.findUnique({
-      where: {
-        memberId_classSessionId: {
-          memberId: member.id,
-          classSessionId,
+    const txResult = await prisma.$transaction(async (tx) => {
+      const booking = await tx.booking.findUnique({
+        where: {
+          memberId_classSessionId: {
+            memberId: member.id,
+            classSessionId,
+          },
         },
-      },
-      include: {
-        classSession: {
-          select: { dateTime: true },
+        include: {
+          classSession: {
+            select: { dateTime: true },
+          },
         },
-      },
+      });
+
+      if (!booking) {
+        return { success: false, error: "Booking not found" };
+      }
+
+      if (booking.classSession.dateTime < new Date()) {
+        return { success: false, error: "Cannot cancel a past session" };
+      }
+
+      await tx.booking.delete({
+        where: {
+          memberId_classSessionId: {
+            memberId: member.id,
+            classSessionId,
+          },
+        },
+      });
+
+      return { success: true };
     });
 
-    if (!booking) {
-      return { success: false, error: "Booking not found" };
+    if (!txResult.success) {
+      return txResult;
     }
-
-    if (booking.classSession.dateTime < new Date()) {
-      return { success: false, error: "Cannot cancel a past session" };
-    }
-
-    await prisma.booking.delete({
-      where: {
-        memberId_classSessionId: {
-          memberId: member.id,
-          classSessionId,
-        },
-      },
-    });
 
     revalidatePath("/member", "page");
     return { success: true };

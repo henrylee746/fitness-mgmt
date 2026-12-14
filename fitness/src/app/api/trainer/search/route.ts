@@ -1,5 +1,6 @@
 import prisma from "@/lib/prisma";
-import { getSession, getActiveMemberRole } from "@/lib/actions";
+import { getActiveMemberRole, getSession } from "@/lib/server-queries";
+import { canAccessTrainerPortal } from "@/lib/roles";
 
 function jsonResponse(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), {
@@ -16,10 +17,10 @@ export async function POST(req: Request) {
       return jsonResponse({ error: "Unauthorized" }, 401);
     }
 
-    const activeMemberRole = await getActiveMemberRole();
-    if (activeMemberRole !== "trainer") {
+    const role = await getActiveMemberRole();
+    if (!canAccessTrainerPortal(role)) {
       return jsonResponse(
-        { error: "You do not have the role of trainer to access this page." },
+        { error: "You do not have trainer or admin access to use this endpoint." },
         403,
       );
     }
