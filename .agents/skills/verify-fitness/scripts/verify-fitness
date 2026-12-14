@@ -21,6 +21,13 @@ import {
   captureScreenshot,
 } from "./lib/cdp.mjs";
 
+if (Number(process.versions.node.split(".")[0]) < 22) {
+  console.error(
+    `verify-fitness needs Node 22 or newer, found ${process.versions.node}. Put a newer node first on PATH.`,
+  );
+  process.exit(1);
+}
+
 function printHelp() {
   console.log(`verify-fitness — isolated verification harness for the fitness app
 
