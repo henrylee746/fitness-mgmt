@@ -11,6 +11,7 @@ const COOLDOWN_SECONDS = 60 * 60; // 1 hour in seconds
 export const Verify = ({ email }: { email: string }) => {
   const [loading, setLoading] = useState(false);
   const [sent, setSent] = useState(false);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [secondsLeft, setSecondsLeft] = useState(0);
   const intervalRef = useRef<NodeJS.Timeout | null>(null);
 
@@ -32,6 +33,7 @@ export const Verify = ({ email }: { email: string }) => {
   }, [sent]);
 
   const handleResendEmail = async () => {
+    setErrorMessage(null);
     setLoading(true);
 
     await authClient.sendVerificationEmail(
@@ -41,16 +43,19 @@ export const Verify = ({ email }: { email: string }) => {
       },
       {
         onSuccess: () => {
+          setErrorMessage(null);
           setSent(true);
           setSecondsLeft(COOLDOWN_SECONDS); // Start 1 hour cooldown
           setLoading(false);
           toast.success("Verification email sent! Check your inbox.");
         },
         onError: (error) => {
-          toast.error(
-            error.error.message.split("]")[1] ||
-              "Failed to send verification email",
-          );
+          const raw = error.error.message || "";
+          const message =
+            (raw.includes("]") ? raw.split("]").slice(1).join("]").trim() : raw.trim()) ||
+            "Failed to send verification email";
+          setErrorMessage(message);
+          toast.error(message);
           setLoading(false);
         },
         onFinish: () => {
@@ -92,6 +97,11 @@ export const Verify = ({ email }: { email: string }) => {
           </p>
 
           <div className="space-y-3">
+            {errorMessage && (
+              <p role="alert" className="text-sm text-center text-destructive">
+                {errorMessage}
+              </p>
+            )}
             <button
               onClick={handleResendEmail}
               disabled={loading || sent}
