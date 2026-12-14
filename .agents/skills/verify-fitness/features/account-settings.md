@@ -6,7 +6,7 @@ Account settings at `/account` let signed-in users change their password, reques
 
 - `account-password` validates current and new passwords (`>= 8` chars, matching confirmation) via BetterAuth `changePassword`.
 - `account-email` requests a sign-in email change. Nothing changes until the emailed link is used. Google-only users are told they cannot change it.
-- `account-role-select` sets the user's own role to `admin` or `trainer`, then redirects to that portal.
+- `account-role-select` sets the user's own role to `admin` or `trainer`, creates a linked `"Trainer"` row on trainer promotion, blocks removing the organization's last admin, and redirects to that portal.
 - `account-delete` opens the `Delete Account` dialog. Credential users confirm with a password, others request an email.
 
 ## How to get to it (user POV)
@@ -93,4 +93,5 @@ v browser login --email sam.member@verify.test --password 'Password123!' # must 
 - `Update Password` disables its button after one successful change until the page reloads.
 - `updateRole` lets anyone take a role listed in `ALLOWED_SIGNUP_ROLES` (the harness and the default allow `member,trainer,admin`). Only admins can change another user's role.
 - The card headings are uppercased by CSS, which `eval` probes of `innerText` see. `wait --text` ignores case.
-- Unreachable locally: the emailed links (email change, deletion, then `/account-deleted`) need a real inbox. The Google-only variants need a real Google account.
+- **Last-admin guard check.** As `admin` (`morgan.admin@verify.test`, sole admin), choosing `#trainer` and clicking `Update Role` fails with `Cannot remove the last admin in the organization`, leaving `"member"."role"` as `admin`.
+- Unreachable locally: the emailed links (email change, deletion, then `/account-deleted`) need a real inbox (`launch` sets `EMAIL_DELIVERY_MODE=log` alongside dummy `RESEND_API_KEY`). The Google-only variants need a real Google account.
