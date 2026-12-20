@@ -12,6 +12,7 @@ interface HeroSectionProps {
   userName?: string | null;
   role?: string | null;
   onSignOut: () => void;
+  demoMode?: boolean;
 }
 
 const ROLE_HUB_MAP: Record<string, { label: string; href: string }> = {
@@ -38,6 +39,7 @@ export function HeroSection({
   isAuthPending,
   role,
   onSignOut,
+  demoMode = false,
 }: HeroSectionProps) {
   const normalizedRole = role?.toLowerCase() ?? "member";
   const primaryHub = ROLE_HUB_MAP[normalizedRole] ?? ROLE_HUB_MAP.member;
@@ -100,10 +102,10 @@ export function HeroSection({
             ) : (
               <>
                 <Link
-                  href="/signup"
+                  href={demoMode ? "/signin" : "/signup"}
                   className="inline-flex h-11 items-center justify-center gap-2 rounded-[8px] bg-[#ededed] px-5 text-[14px] font-medium text-[#141415] transition-[background-color,transform] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] hover:bg-white active:scale-[0.98]"
                 >
-                  <span>Create account</span>
+                  <span>{demoMode ? "Try demo" : "Create account"}</span>
                   <ArrowRight className="size-4" strokeWidth={1.5} />
                 </Link>
                 <a

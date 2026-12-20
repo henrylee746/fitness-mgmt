@@ -7,9 +7,14 @@ import { getRoleHomePath } from "@/lib/roles";
 interface LandingFooterProps {
   isAuthenticated: boolean;
   role?: string | null;
+  demoMode?: boolean;
 }
 
-export function LandingFooter({ isAuthenticated, role }: LandingFooterProps) {
+export function LandingFooter({
+  isAuthenticated,
+  role,
+  demoMode = false,
+}: LandingFooterProps) {
   const portalHref = getRoleHomePath(role);
 
   return (
@@ -21,8 +26,9 @@ export function LandingFooter({ isAuthenticated, role }: LandingFooterProps) {
               Start managing classes and member progress
             </h2>
             <p className="mt-3 text-[15px] leading-[24px] text-[var(--dash-text-secondary)]">
-              Create an account to explore the member, trainer, and admin
-              workspaces
+              {demoMode
+                ? "Sign in with a pre-seeded member, trainer, or admin account to explore the workspaces"
+                : "Create an account to explore the member, trainer, and admin workspaces"}
             </p>
           </div>
 
@@ -33,6 +39,14 @@ export function LandingFooter({ isAuthenticated, role }: LandingFooterProps) {
                 className="inline-flex h-10 items-center justify-center gap-2 rounded-[8px] px-5 text-[13px] font-medium bg-[#171717] text-[#fafafa] hover:bg-[#2a2a2a] dark:bg-[#ededed] dark:text-[#141415] dark:hover:bg-white transition-[background-color,transform] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-[0.98]"
               >
                 <span>Open your hub</span>
+                <ArrowRight className="size-4" strokeWidth={1.5} />
+              </Link>
+            ) : demoMode ? (
+              <Link
+                href="/signin"
+                className="inline-flex h-10 items-center justify-center gap-2 rounded-[8px] px-5 text-[13px] font-medium bg-[#171717] text-[#fafafa] hover:bg-[#2a2a2a] dark:bg-[#ededed] dark:text-[#141415] dark:hover:bg-white transition-[background-color,transform] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-[0.98]"
+              >
+                <span>Try demo</span>
                 <ArrowRight className="size-4" strokeWidth={1.5} />
               </Link>
             ) : (

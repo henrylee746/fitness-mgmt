@@ -14,6 +14,7 @@ import { ac, member, trainer, admin } from "./permissions";
 import { ResetPasswordTemplate } from "@/components/emailtemplates/ResetPasswordTemplate";
 import { DeleteAccountTemplate } from "@/components/emailtemplates/DeleteAccountTemplate";
 import { EmailDeliveryError, sendEmail } from "./email";
+import { isDemoMode } from "./demo";
 
 async function sendAuthEmail({
   to,
@@ -45,6 +46,29 @@ const previewHosts =
       )
     : [];
 
+const productionBaseURL =
+  process.env.BETTER_AUTH_URL ||
+  (process.env.VERCEL_PROJECT_PRODUCTION_URL
+    ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`
+    : "http://localhost:3000");
+
+const DEMO_DISABLED_PATHS = new Set([
+  "/sign-up/email",
+  "/send-verification-email",
+  "/verify-email",
+  "/request-password-reset",
+  "/reset-password",
+  "/reset-password/:token",
+  "/change-email",
+  "/change-password",
+  "/delete-user",
+  "/delete-user/callback",
+  "/sign-in/social",
+  "/link-social",
+]);
+
+const demoMode = isDemoMode();
+
 export const auth = betterAuth({
   //Needed if accessing organization data server-side
   plugins: [
@@ -60,13 +84,16 @@ export const auth = betterAuth({
   ],
   baseURL: previewHosts.length
     ? { allowedHosts: previewHosts, fallback: `https://${previewHosts[0]}` }
-    : process.env.BETTER_AUTH_URL || "http://localhost:3000",
-  socialProviders: {
-    google: {
-      clientId: process.env.GOOGLE_CLIENT_ID as string,
-      clientSecret: process.env.GOOGLE_CLIENT_SECRET as string,
-    },
-  },
+    : productionBaseURL,
+  socialProviders:
+    !demoMode && process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET
+      ? {
+          google: {
+            clientId: process.env.GOOGLE_CLIENT_ID,
+            clientSecret: process.env.GOOGLE_CLIENT_SECRET,
+          },
+        }
+      : {},
   rateLimit: {
     enabled: true,
     storage: "database",
@@ -190,6 +217,12 @@ export const auth = betterAuth({
   hooks: {
     //Before BetterAuth processes the request (like signup or signin), we check if a previous unverified signup exists for this email
     before: createAuthMiddleware(async (ctx) => {
+      if (isDemoMode() && DEMO_DISABLED_PATHS.has(ctx.path)) {
+        throw new APIError("FORBIDDEN", {
+          message:
+            "This action is disabled in demo mode. Please use one of the demo accounts to sign in.",
+        });
+      }
       if (ctx.path === "/sign-up/email") {
         const body = ctx.body as { email?: string } | undefined;
         const email = body?.email;

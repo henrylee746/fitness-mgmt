@@ -23,6 +23,7 @@ import {
   sendEmail,
   type EmailClient,
 } from "../src/lib/email";
+import { DEMO_ACCOUNTS, DEMO_PASSWORD, isDemoMode } from "../src/lib/demo";
 
 const CURRENT_DIR = path.dirname(fileURLToPath(import.meta.url));
 const SRC_ROOT = path.resolve(CURRENT_DIR, "../src");
@@ -225,5 +226,30 @@ describe("authorization & config regressions", () => {
     const orgIdx = authSource.indexOf("organization({");
     const nextCookiesIdx = authSource.indexOf("nextCookies()");
     assert.ok(orgIdx !== -1 && nextCookiesIdx !== -1 && nextCookiesIdx > orgIdx);
+  });
+
+  it("enables demo mode by default and disables it only when DEMO_MODE=false", () => {
+    assert.equal(isDemoMode({} as NodeJS.ProcessEnv), true);
+    assert.equal(isDemoMode({ DEMO_MODE: "true" } as NodeJS.ProcessEnv), true);
+    assert.equal(isDemoMode({ DEMO_MODE: "false" } as NodeJS.ProcessEnv), false);
+    assert.equal(isDemoMode({ DEMO_MODE: " FALSE " } as NodeJS.ProcessEnv), false);
+
+    assert.deepEqual(
+      DEMO_ACCOUNTS.map((account) => account.role),
+      ["member", "trainer", "admin"],
+    );
+    assert.equal(DEMO_PASSWORD.length >= 8, true);
+
+    const seedSource = fs.readFileSync(
+      path.resolve(CURRENT_DIR, "../prisma/seed.ts"),
+      "utf8",
+    );
+    for (const account of DEMO_ACCOUNTS) {
+      assert.equal(
+        seedSource.includes(account.email),
+        true,
+        `Seed file missing demo account ${account.email}`,
+      );
+    }
   });
 });

@@ -3,6 +3,7 @@ import { PrismaPg } from "@prisma/adapter-pg";
 import { hashPassword } from "better-auth/crypto";
 import "dotenv/config";
 import { DEFAULT_ORGANIZATION } from "../src/lib/roles";
+import { DEMO_PASSWORD } from "../src/lib/demo";
 
 const adapter = new PrismaPg({
   connectionString: process.env.DATABASE_URL,
@@ -53,7 +54,7 @@ async function main() {
 
   console.log("Created organization");
 
-  const seedPassword = process.env.SEED_USER_PASSWORD || "Password123!";
+  const seedPassword = process.env.SEED_USER_PASSWORD || DEMO_PASSWORD;
   const passwordHash = await hashPassword(seedPassword);
 
   const seedUsers = [

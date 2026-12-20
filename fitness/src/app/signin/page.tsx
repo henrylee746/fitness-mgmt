@@ -2,6 +2,7 @@ export const dynamic = "force-dynamic";
 import { Login } from "./SigninForm";
 import { redirect } from "next/navigation";
 import { getPostAuthRedirectPath, getSession } from "@/lib/server-queries";
+import { isDemoMode } from "@/lib/demo";
 
 export default async function SigninPage() {
   const session = await getSession();
@@ -12,7 +13,7 @@ export default async function SigninPage() {
 
   return (
     <div className="h-full w-full flex flex-col justify-center items-center">
-      <Login />
+      <Login demoMode={isDemoMode()} />
     </div>
   );
 }

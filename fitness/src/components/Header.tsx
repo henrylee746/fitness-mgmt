@@ -34,7 +34,7 @@ function getInitials(name?: string | null, email?: string | null): string {
   return source.slice(0, 2).toUpperCase();
 }
 
-export const Header = () => {
+export const Header = ({ demoMode = false }: { demoMode?: boolean }) => {
   const router = useRouter();
   const pathname = usePathname();
   const isDashboardRoute =
@@ -248,18 +248,29 @@ export const Header = () => {
             </DropdownMenu>
           ) : !isPending && !isAuthRoute ? (
             <div className="hidden sm:flex items-center gap-4">
-              <Link
-                href="/signin"
-                className="text-[14px] text-[var(--dash-text-secondary)] hover:text-[var(--dash-text-primary)] transition-colors duration-150 ease-[cubic-bezier(0.22,1,0.36,1)]"
-              >
-                Sign in
-              </Link>
-              <Link
-                href="/signup"
-                className="inline-flex h-9 items-center justify-center rounded-[8px] px-4 text-[13px] font-medium bg-[#171717] text-[#fafafa] hover:bg-[#2a2a2a] dark:bg-[#ededed] dark:text-[#141415] dark:hover:bg-white transition-[color,background-color,transform] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-[0.98]"
-              >
-                Get started
-              </Link>
+              {demoMode ? (
+                <Link
+                  href="/signin"
+                  className="inline-flex h-9 items-center justify-center rounded-[8px] px-4 text-[13px] font-medium bg-[#171717] text-[#fafafa] hover:bg-[#2a2a2a] dark:bg-[#ededed] dark:text-[#141415] dark:hover:bg-white transition-[color,background-color,transform] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-[0.98]"
+                >
+                  Try demo
+                </Link>
+              ) : (
+                <>
+                  <Link
+                    href="/signin"
+                    className="text-[14px] text-[var(--dash-text-secondary)] hover:text-[var(--dash-text-primary)] transition-colors duration-150 ease-[cubic-bezier(0.22,1,0.36,1)]"
+                  >
+                    Sign in
+                  </Link>
+                  <Link
+                    href="/signup"
+                    className="inline-flex h-9 items-center justify-center rounded-[8px] px-4 text-[13px] font-medium bg-[#171717] text-[#fafafa] hover:bg-[#2a2a2a] dark:bg-[#ededed] dark:text-[#141415] dark:hover:bg-white transition-[color,background-color,transform] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-[0.98]"
+                  >
+                    Get started
+                  </Link>
+                </>
+              )}
             </div>
           ) : null}
 
@@ -295,20 +306,32 @@ export const Header = () => {
           </nav>
           {!isPending && !activeSession && !isAuthRoute ? (
             <div className="pt-3 border-t border-[var(--dash-hairline)] flex items-center gap-3">
-              <Link
-                href="/signin"
-                onClick={() => setMobileOpen(false)}
-                className="flex-1 h-9 rounded-[8px] border border-[var(--dash-hairline)] bg-[var(--dash-card)] flex items-center justify-center text-[13px] font-medium text-[var(--dash-text-primary)]"
-              >
-                Sign in
-              </Link>
-              <Link
-                href="/signup"
-                onClick={() => setMobileOpen(false)}
-                className="flex-1 h-9 rounded-[8px] bg-[#171717] text-[#fafafa] dark:bg-[#ededed] dark:text-[#141415] flex items-center justify-center text-[13px] font-medium"
-              >
-                Get started
-              </Link>
+              {demoMode ? (
+                <Link
+                  href="/signin"
+                  onClick={() => setMobileOpen(false)}
+                  className="flex-1 h-9 rounded-[8px] bg-[#171717] text-[#fafafa] dark:bg-[#ededed] dark:text-[#141415] flex items-center justify-center text-[13px] font-medium"
+                >
+                  Try demo
+                </Link>
+              ) : (
+                <>
+                  <Link
+                    href="/signin"
+                    onClick={() => setMobileOpen(false)}
+                    className="flex-1 h-9 rounded-[8px] border border-[var(--dash-hairline)] bg-[var(--dash-card)] flex items-center justify-center text-[13px] font-medium text-[var(--dash-text-primary)]"
+                  >
+                    Sign in
+                  </Link>
+                  <Link
+                    href="/signup"
+                    onClick={() => setMobileOpen(false)}
+                    className="flex-1 h-9 rounded-[8px] bg-[#171717] text-[#fafafa] dark:bg-[#ededed] dark:text-[#141415] flex items-center justify-center text-[13px] font-medium"
+                  >
+                    Get started
+                  </Link>
+                </>
+              )}
             </div>
           ) : null}
         </div>

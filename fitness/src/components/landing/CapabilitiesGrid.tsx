@@ -2,59 +2,80 @@
 
 import { Activity, CalendarRange, KeyRound, Shield } from "lucide-react";
 
-const CAPABILITIES = [
-  {
-    icon: Shield,
-    title: "Role-based access",
-    description:
-      "Server and API route guards separate member, trainer, and admin views across your club organization.",
-    spec: "Better Auth · Role guards",
-  },
-  {
-    icon: CalendarRange,
-    title: "Room and seat limits",
-    description:
-      "Schedule classes with assigned trainers and rooms while enforcing room capacity and unique bookings in PostgreSQL.",
-    spec: "PostgreSQL · Prisma",
-  },
-  {
-    icon: Activity,
-    title: "Weight history logs",
-    description:
-      "Store timestamped weight entries and target goals so members and trainers share an accurate baseline.",
-    spec: "Timestamped entries",
-  },
-  {
-    icon: KeyRound,
-    title: "Account onboarding",
-    description:
-      "Support verified email credentials, password resets, and Google sign-in with role selection on onboarding.",
-    spec: "Email verify · Google OAuth",
-  },
-];
+function getCapabilities(demoMode: boolean) {
+  return [
+    {
+      icon: Shield,
+      title: "Role-based access",
+      description:
+        "Server and API route guards separate member, trainer, and admin views across your club organization.",
+      spec: "Better Auth · Role guards",
+    },
+    {
+      icon: CalendarRange,
+      title: "Room and seat limits",
+      description:
+        "Schedule classes with assigned trainers and rooms while enforcing room capacity and unique bookings in PostgreSQL.",
+      spec: "PostgreSQL · Prisma",
+    },
+    {
+      icon: Activity,
+      title: "Weight history logs",
+      description:
+        "Store timestamped weight entries and target goals so members and trainers share an accurate baseline.",
+      spec: "Timestamped entries",
+    },
+    demoMode
+      ? {
+          icon: KeyRound,
+          title: "Demo access",
+          description:
+            "Explore all three portals immediately using pre-seeded member, trainer, and admin accounts. Email verification and Google OAuth are disabled in demo mode.",
+          spec: "Pre-seeded demo roles",
+        }
+      : {
+          icon: KeyRound,
+          title: "Account onboarding",
+          description:
+            "Support verified email credentials, password resets, and Google sign-in with role selection on onboarding.",
+          spec: "Email verify · Google OAuth",
+        },
+  ];
+}
 
-const WORKFLOW_STEPS = [
-  {
-    step: "01",
-    title: "Create an account",
-    detail:
-      "Sign up with verified email or Google and choose your club role during onboarding.",
-  },
-  {
-    step: "02",
-    title: "Set targets or studios",
-    detail:
-      "Members log an initial weight target while admins configure rooms, trainers, and class times.",
-  },
-  {
-    step: "03",
-    title: "Run the daily schedule",
-    detail:
-      "Members reserve seats in upcoming classes, trainers look up member progress, and admins update studio assignments.",
-  },
-];
+function getWorkflowSteps(demoMode: boolean) {
+  return [
+    demoMode
+      ? {
+          step: "01",
+          title: "Pick a demo account",
+          detail:
+            "Sign in with a pre-seeded member, trainer, or admin account on the sign-in page.",
+        }
+      : {
+          step: "01",
+          title: "Create an account",
+          detail:
+            "Sign up with verified email or Google and choose your club role during onboarding.",
+        },
+    {
+      step: "02",
+      title: "Set targets or studios",
+      detail:
+        "Members log an initial weight target while admins configure rooms, trainers, and class times.",
+    },
+    {
+      step: "03",
+      title: "Run the daily schedule",
+      detail:
+        "Members reserve seats in upcoming classes, trainers look up member progress, and admins update studio assignments.",
+    },
+  ];
+}
 
-export function CapabilitiesGrid() {
+export function CapabilitiesGrid({ demoMode = false }: { demoMode?: boolean }) {
+  const capabilities = getCapabilities(demoMode);
+  const workflowSteps = getWorkflowSteps(demoMode);
   return (
     <section
       id="capabilities"
@@ -72,7 +93,7 @@ export function CapabilitiesGrid() {
         </div>
 
         <div className="mt-10 grid grid-cols-1 md:grid-cols-2 gap-x-12 gap-y-10 border-t border-[var(--dash-hairline)] pt-10">
-          {CAPABILITIES.map((cap) => {
+          {capabilities.map((cap) => {
             const Icon = cap.icon;
             return (
               <div key={cap.title} className="space-y-2.5">
@@ -105,7 +126,7 @@ export function CapabilitiesGrid() {
           </h2>
 
           <div className="mt-8 grid grid-cols-1 md:grid-cols-3 gap-8">
-            {WORKFLOW_STEPS.map((item) => (
+            {workflowSteps.map((item) => (
               <div key={item.step} className="space-y-2">
                 <span className="font-mono text-[12px] tabular-nums text-[var(--dash-text-muted)]">
                   {item.step}

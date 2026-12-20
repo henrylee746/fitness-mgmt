@@ -643,7 +643,13 @@ const ROLE_ICONS: Record<RoleId, typeof Activity> = {
   admin: Building2,
 };
 
-export function RoleShowcase({ isAuthenticated }: { isAuthenticated: boolean }) {
+export function RoleShowcase({
+  isAuthenticated,
+  demoMode = false,
+}: {
+  isAuthenticated: boolean;
+  demoMode?: boolean;
+}) {
   const [activeRole, setActiveRole] = useState<RoleId>("member");
   const current = ROLES.find((r) => r.id === activeRole) ?? ROLES[0];
 
@@ -737,13 +743,21 @@ export function RoleShowcase({ isAuthenticated }: { isAuthenticated: boolean }) 
 
                 <div className="mt-8">
                   <Link
-                    href={isAuthenticated ? current.href : "/signup"}
+                    href={
+                      isAuthenticated
+                        ? current.href
+                        : demoMode
+                          ? "/signin"
+                          : "/signup"
+                    }
                     className="inline-flex h-10 items-center gap-2 rounded-[8px] px-4 text-[13px] font-medium bg-[#171717] text-[#fafafa] hover:bg-[#2a2a2a] dark:bg-[#ededed] dark:text-[#141415] dark:hover:bg-white transition-[background-color,transform] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-[0.98]"
                   >
                     <span>
                       {isAuthenticated
                         ? `Open ${current.ctaLabel.toLowerCase()}`
-                        : `Start with ${current.ctaLabel.toLowerCase()}`}
+                        : demoMode
+                          ? `Try ${current.ctaLabel.toLowerCase()}`
+                          : `Start with ${current.ctaLabel.toLowerCase()}`}
                     </span>
                     <ArrowRight className="size-4" strokeWidth={1.5} />
                   </Link>

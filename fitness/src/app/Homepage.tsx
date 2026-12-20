@@ -15,7 +15,7 @@ import { RoleShowcase } from "@/components/landing/RoleShowcase";
 import { CapabilitiesGrid } from "@/components/landing/CapabilitiesGrid";
 import { LandingFooter } from "@/components/landing/LandingFooter";
 
-export const Homepage = () => {
+export const Homepage = ({ demoMode = false }: { demoMode?: boolean }) => {
   const { data: session, isPending } = useStableSession();
   const isSigningOut = useSigningOut();
   const userId = session?.user?.id;
@@ -81,10 +81,15 @@ export const Homepage = () => {
         userName={session?.user?.name}
         role={role}
         onSignOut={handleSignOut}
+        demoMode={demoMode}
       />
-      <RoleShowcase isAuthenticated={isAuthenticated} />
-      <CapabilitiesGrid />
-      <LandingFooter isAuthenticated={isAuthenticated} role={role} />
+      <RoleShowcase isAuthenticated={isAuthenticated} demoMode={demoMode} />
+      <CapabilitiesGrid demoMode={demoMode} />
+      <LandingFooter
+        isAuthenticated={isAuthenticated}
+        role={role}
+        demoMode={demoMode}
+      />
     </div>
   );
 };

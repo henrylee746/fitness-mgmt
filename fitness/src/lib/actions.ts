@@ -20,6 +20,7 @@ import {
   parseDurationMinutes,
   parsePositiveInt,
 } from "@/lib/schedule";
+import { isDemoMode } from "@/lib/demo";
 import {
   getActiveMemberRole as getActiveMemberRoleServer,
   getPostAuthRedirectPath as getPostAuthRedirectPathServer,
@@ -321,6 +322,13 @@ export async function updateRole(
   userId: string,
 ): Promise<ActionResult> {
   try {
+    if (isDemoMode()) {
+      return {
+        success: false,
+        error: "Role changes are disabled in demo mode.",
+      };
+    }
+
     const session = await getSession();
     if (!session) {
       return { success: false, error: "Unauthorized" };
